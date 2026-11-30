@@ -1,6 +1,6 @@
 # D6 – Fault and event handling
 
-Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-22, DD-34, DD-35, DD-36, DD-38, DD-39); in review from 2026-10-29 for the decisions proposed that day, **agreed again 2026-11-25** when the last of them (DD-66, DD-68, DD-92, DD-97) were agreed: DD-66 and DD-68 from the D7 review (lost frames, unknown codes), DD-69 with the error code list (Table A) added to section 1 (faults shown and logged in WAIT_CONFIG), DD-82 and DD-83 from the D8 sweep (DD-69, DD-82 and DD-83 agreed 2026-11-02); also from the D8 sweep DD-81 (agreed 2026-10-29: yellow levels in the TOML file); DD-76 agreed 2026-10-29 (a fan with E12 is switched off, the other runs at 100 %); open points in section 7. **Code** since 2026-11-24: `monitor/bess-core/src/detector.rs` (raise and clear from the bitmap diff, reconciliation, snapshots, lost frames, MCU state changes) and `db/snapshots.rs` (writing them); E12 (section 6) waits for the fan tests; details settled while writing it are DD-97 (agreed 2026-11-25). Builds on D2 ([database.md](database.md)): DD-07 (two-stage snapshot), DD-20 (one `event` table), DD-21 (snapshot for every FAULT / CRITICAL), DD-22 (trigger + context values), DD-25 (cloud watermark); and D5 ([lifecycle.md](lifecycle.md)): link states, `uart_tx`.
+Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-22, DD-34, DD-35, DD-36, DD-38, DD-39); in review from 2026-10-29 for the decisions proposed that day, **agreed again 2026-11-25** (section 5 revised 2026-11-30 for the Admin PIN login, DD-103: the PIN is checked once at the login and the reset request carries the session token; new system events in section 6) when the last of them (DD-66, DD-68, DD-92, DD-97) were agreed: DD-66 and DD-68 from the D7 review (lost frames, unknown codes), DD-69 with the error code list (Table A) added to section 1 (faults shown and logged in WAIT_CONFIG), DD-82 and DD-83 from the D8 sweep (DD-69, DD-82 and DD-83 agreed 2026-11-02); also from the D8 sweep DD-81 (agreed 2026-10-29: yellow levels in the TOML file); DD-76 agreed 2026-10-29 (a fan with E12 is switched off, the other runs at 100 %); open points in section 7. **Code** since 2026-11-24: `monitor/bess-core/src/detector.rs` (raise and clear from the bitmap diff, reconciliation, snapshots, lost frames, MCU state changes) and `db/snapshots.rs` (writing them); E12 (section 6) waits for the fan tests; details settled while writing it are DD-97 (agreed 2026-11-25). Builds on D2 ([database.md](database.md)): DD-07 (two-stage snapshot), DD-20 (one `event` table), DD-21 (snapshot for every FAULT / CRITICAL), DD-22 (trigger + context values), DD-25 (cloud watermark); and D5 ([lifecycle.md](lifecycle.md)): link states, `uart_tx`.
 
 Requirements: S3.6 (explicit reset, rejected while active), S3.7 (LED priority), S4.1 / Table A (codes, one source), S5.8 (faults ≤ 100 ms), S8.10 (active faults, red banner), S8.11 (yellow/red values), S9.9 / S9.10 (fault and event log), S9.12 (PIN), S10.5 (stored ≤ 1 s, never deleted), S10.6 (±60 s snapshot), S11.7 (faults uploaded ≤ 30 s), S11.13–S11.27 (website, email by the cloud, safety never depends on it).
 
@@ -15,7 +15,7 @@ The MCU decides what a fault is. The Pi only records, shows and forwards it (S11
 | Link state changes | SYSTEM / `STATE_CHANGE` | `link_supervisor` (D5) |
 | System state changes (IDLE → CHARGING, …) | SYSTEM / `STATE_CHANGE` | State field in telemetry |
 | Fault reset requested / accepted / rejected | SYSTEM / `FAULT_RESET` | `api_server` + MCU reply |
-| Start-up, shutdown, log gap, FW change, time invalid/adjusted, PIN lock, snapshot deleted | SYSTEM | Core (D5), `maintenance`, `api_server` |
+| Start-up, shutdown, log gap, FW change, time invalid/adjusted, PIN lock, Admin login, PIN changed, SoH baseline reset, snapshot deleted | SYSTEM | Core (D5), `maintenance`, `api_server` |
 
 `kind` from Table A severity (DD-33): Warning → `WARNING`; Protection, Latched protection, Critical → `FAULT`. So snapshots (DD-21) are taken for every Protection, Latched and Critical code, except for faults raised in WAIT_CONFIG, where no samples are kept (DD-69, section 3).
 
@@ -146,16 +146,25 @@ sequenceDiagram
     participant TX as uart_tx
     participant M as MCU
 
-    U->>UI: "Reset faults"
-    UI->>U: confirmation dialog + PIN
-    U->>UI: PIN
-    UI->>API: POST /actions/fault-reset {pin}
+    U->>UI: Admin tab: PIN on the keypad (DD-103)
+    UI->>API: POST /admin/login {pin}
     alt PIN wrong
         API->>W: setting pin_fail_count += 1 (lock after 5, 5 min)
         API-->>UI: 403 (attempts left / locked)
     else PIN locked
         API-->>UI: 423 locked until …
     else PIN OK
+        API->>W: event ADMIN_LOGIN (source: display or dashboard)
+        API-->>UI: Admin session token
+    end
+
+    U->>UI: "Fault reset" (enabled while a latched fault is active)
+    UI->>U: confirmation dialog
+    U->>UI: Confirm
+    UI->>API: POST /actions/fault-reset {session token}
+    alt no session or session ended
+        API-->>UI: 401, back to the PIN keypad
+    else session valid
         API->>W: event FAULT_RESET "requested" (source: display or dashboard)
         API->>TX: send reset command (request_id = last + 1, kept in core_state)
         TX->>M: FAULT_RESET(request_id, target boot_counter, config_revision)
@@ -172,15 +181,20 @@ sequenceDiagram
 - "Accepted" means the MCU passed its checks, not that outputs are on; the bitmap shows the actual result within 100 ms.
 - `request_id` is nonzero and increases; the last one is stored in `core_state` so a restarted core never reuses an id (UART draft §8 leaves the policy to the Pi).
 - Resets with the BMS button are seen only as faults clearing. A reset source field in the telemetry would let the Pi log them too (DD-38, optional, not in the UART draft). The E-stop relay reset stays physical (E7.5).
+- The PIN is asked once, at the Admin login, not with each action (DD-103): S9.12's "confirmation dialog and a PIN" is the login plus the dialog. The session ends on Lock, on leaving the Admin page or after 2 min without a touch (laptop: 10 min without a request); wrong tries and the lock are shared by both screens.
+- The PIN is asked once, at the Admin login, not with each action (DD-103): S9.12's "confirmation dialog and a PIN" is the login plus the dialog. The session ends on Lock, on leaving the Admin page or after 2 min without a touch (laptop: 10 min without a request); wrong tries and the lock are shared by both screens.
 - The dashboard on the laptop can reset (S9.12); the cloud website cannot (S11.9).
 
 ## 6. Events the Pi raises itself
 
 | Event | Condition |
 |---|---|
-| E12 FAN_FAULT | Fan duty > 0 and RPM < `fan_speed_min_pct` (70 %) of the CONFIG table's expected RPM for `fan_fault_ms` (5 s). Disabled, shown as "fan calibration unavailable", while the CONFIG RPM calibration flag is clear. Cleared when the speed is back. Shown and logged like any Table A code (`source` = PI). Not sent to the MCU (DD-39). The fan with E12 is switched off and the other runs at 100 %; its E12 stays active until the PIN-protected "Re-enable fan" (DD-76, DD-85). |
+| E12 FAN_FAULT | Fan duty > 0 and RPM < `fan_speed_min_pct` (70 %) of the CONFIG table's expected RPM for `fan_fault_ms` (5 s). Disabled, shown as "fan calibration unavailable", while the CONFIG RPM calibration flag is clear. Cleared when the speed is back. Shown and logged like any Table A code (`source` = PI). Not sent to the MCU (DD-39). The fan with E12 is switched off and the other runs at 100 %; its E12 stays active until "Re-enable fan" on the Admin page (DD-76, DD-85, DD-103). |
 | STATE_CHANGE | MCU state field changed, or link state changed (D5). |
-| PIN_LOCK | 5 wrong PINs. |
+| PIN_LOCK | 5 wrong PINs at the Admin login (DD-103). |
+| ADMIN_LOGIN | Correct PIN at the Admin login; `detail` = touchscreen or laptop address (DD-103). |
+| PIN_CHANGED | Change PIN on the Admin page (DD-103). |
+| SOH_BASELINE_RESET | Reset SoH baseline on the Admin page (DD-65, DD-103). |
 | SNAPSHOT_DELETED | Size guard removed old snapshots (DD-23). |
 | FRAMES_LOST | Jump in the MCU `sequence` between two valid frames while not OFFLINE; `detail` = number of frames lost; at most 1 per minute (DD-66). |
 | Unknown fault | Fault bit 19–31 set in an MCU frame: kind FAULT, severity PROTECTION, `code` = bit + 1, name `UNKNOWN` (E20–E32 row in section 1; DD-68, DD-97). |

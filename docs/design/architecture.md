@@ -71,7 +71,7 @@ flowchart TB
     end
 
     subgraph API["Serving"]
-        HTTP["api_server (axum)\nREST/JSON, SSE, CSV export,\nPIN-protected actions (S9)"]
+        HTTP["api_server (axum)\nREST/JSON, SSE, CSV export,\nAdmin PIN login + actions (S9, DD-103)"]
         UDS["listener: Unix socket\n(display app)"]
         TCP["listener: TCP\n(laptop dashboard)"]
     end
@@ -118,7 +118,7 @@ flowchart TB
 
 `uart_tx` is the only writer to the serial port (DD-70); `link_supervisor` and `api_server` send it messages. RESET_ACK goes from `uart_rx` back to the waiting `api_server` request (matched by `request_id`, 2 s timeout, DD-38).
 
-Every task that logs an event or changes `core_state` sends it to `db_writer` (DD-15): besides the logging tasks, `uart_rx` (`FRAMES_LOST` and the communication counters, DD-66, S5.9), `clock_manager` (`TIME_INVALID`, `TIME_ADJUSTED`), `fan_controller` (`FAN_CTRL_RESET`, the `fan_off` state of DD-85) and `api_server` (`FAULT_RESET`, `PIN_LOCK`, `FAN_REENABLED`, PIN state). `fan_controller` hands E12 raise and clear to `event_detector`, which logs it like an MCU code (DD-34, DD-39).
+Every task that logs an event or changes `core_state` sends it to `db_writer` (DD-15): besides the logging tasks, `uart_rx` (`FRAMES_LOST` and the communication counters, DD-66, S5.9), `clock_manager` (`TIME_INVALID`, `TIME_ADJUSTED`), `fan_controller` (`FAN_CTRL_RESET`, the `fan_off` state of DD-85) and `api_server` (`FAULT_RESET`, `PIN_LOCK`, `FAN_REENABLED`, `ADMIN_LOGIN`, `PIN_CHANGED`, `SOH_BASELINE_RESET`, PIN state). `fan_controller` hands E12 raise and clear to `event_detector`, which logs it like an MCU code (DD-34, DD-39).
 
 ## 3. Proposed crate layout (Cargo workspace in `monitor/`)
 
