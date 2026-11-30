@@ -72,7 +72,7 @@ pub struct StoredCounts {
     pub events: u64,
 }
 
-fn timestamp(row: &Row, column: usize) -> Result<Timestamp> {
+pub(super) fn timestamp(row: &Row, column: usize) -> Result<Timestamp> {
     let text: String = row.get(column)?;
     parse_utc_text(&text).ok_or(StoreError::BadTimestamp(text))
 }

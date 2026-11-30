@@ -9,7 +9,7 @@
 //! kind and severity (DD-82). Deciding *when* an event happens is the
 //! `event_detector`'s and the other tasks' job; this is the storage side.
 
-use super::{APP_VERSION, Result, Store};
+use super::{APP_VERSION, Result, Store, StoreError};
 use crate::faults;
 use crate::signals::Signals;
 use crate::state::ShownState;
@@ -265,6 +265,148 @@ impl Store {
             .execute((id, utc_text(cleared)))?;
         Ok(changed > 0)
     }
+
+    /// The newest events of one log, newest first, at most `limit` rows,
+    /// from `from` on when given (S9.9, S9.10; D14 §3.4 Fault log and Event
+    /// log). Filtering by severity and sorting by code or severity is left
+    /// to the screen, which has all rows of the chosen period.
+    ///
+    /// # Errors
+    ///
+    /// SQLite errors, and [`StoreError::BadTimestamp`] or
+    /// [`StoreError::BadValue`] for a row that does not read back.
+    pub fn events(
+        &self,
+        log: EventLog,
+        from: Option<Timestamp>,
+        limit: u32,
+    ) -> Result<Vec<StoredEvent>> {
+        let from = from.map_or_else(String::new, utc_text);
+        let mut stmt = self.conn.prepare_cached(select_events_sql(log))?;
+        let mut rows = stmt.query((from, limit))?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(stored_event(row)?);
+        }
+        Ok(out)
+    }
+
+    /// The raise time of each fault or warning that is still open (not
+    /// cleared), newest raise per code: the "since" of the active fault
+    /// list (S8.10, D14 §4).
+    ///
+    /// # Errors
+    ///
+    /// SQLite errors, and [`StoreError::BadTimestamp`] for a time that does
+    /// not read back.
+    pub fn open_fault_times(&self) -> Result<Vec<(u8, Timestamp)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT code, MAX(ts) FROM event
+             WHERE kind IN ('FAULT', 'WARNING') AND cleared_ts IS NULL GROUP BY code ORDER BY code",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push((row.get(0)?, super::history::timestamp(row, 1)?));
+        }
+        Ok(out)
+    }
+}
+
+/// Which log [`Store::events`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventLog {
+    /// Faults and warnings (kind FAULT and WARNING): the fault log (S9.9).
+    Faults,
+    /// System events (kind SYSTEM): the event log (S9.10).
+    System,
+}
+
+/// One stored event as read back for the logs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredEvent {
+    pub id: i64,
+    /// Receive time (S10.5).
+    pub ts: Timestamp,
+    pub kind: EventKind,
+    pub code: Option<u8>,
+    pub severity: EventSeverity,
+    /// As stored, so a type this build does not know still shows.
+    pub system_type: Option<String>,
+    /// The signal values of the raising frame, in
+    /// [`crate::signals::SIGNAL_COLUMNS`] order (DD-22, DD-35).
+    pub values: [Option<f64>; crate::signals::SIGNAL_COUNT],
+    /// The MCU state of the raising frame.
+    pub state: Option<String>,
+    pub cleared: Option<Timestamp>,
+    pub detail: Option<String>,
+    pub snapshot_id: Option<i64>,
+}
+
+fn select_events_sql(log: EventLog) -> &'static str {
+    static FAULTS: OnceLock<String> = OnceLock::new();
+    static SYSTEM: OnceLock<String> = OnceLock::new();
+    let (cell, kinds) = match log {
+        EventLog::Faults => (&FAULTS, "'FAULT', 'WARNING'"),
+        EventLog::System => (&SYSTEM, "'SYSTEM'"),
+    };
+    cell.get_or_init(|| {
+        let mut columns = String::from("id, ts, kind, code, severity, system_type");
+        for s in crate::signals::SIGNAL_COLUMNS {
+            let _ = write!(columns, ", {s}");
+        }
+        columns.push_str(", state, cleared_ts, detail, snapshot_id");
+        // ?1 = '' reads from the start; the text times sort like time (DD-06).
+        format!(
+            "SELECT {columns} FROM event WHERE kind IN ({kinds}) AND ts >= ?1
+             ORDER BY ts DESC, id DESC LIMIT ?2"
+        )
+    })
+}
+
+fn stored_event(row: &rusqlite::Row) -> Result<StoredEvent> {
+    let bad = |what: &str, text: String| StoreError::BadValue(format!("event {what} {text:?}"));
+    let kind: String = row.get(2)?;
+    let kind = match kind.as_str() {
+        "FAULT" => EventKind::Fault,
+        "WARNING" => EventKind::Warning,
+        "SYSTEM" => EventKind::System,
+        _ => return Err(bad("kind", kind)),
+    };
+    let severity: String = row.get(4)?;
+    let severity = match severity.as_str() {
+        "CRITICAL" => EventSeverity::Critical,
+        "PROTECTION" => EventSeverity::Protection,
+        "LATCHED" => EventSeverity::Latched,
+        "WARNING" => EventSeverity::Warning,
+        "INFO" => EventSeverity::Info,
+        _ => return Err(bad("severity", severity)),
+    };
+    let mut values = [None; crate::signals::SIGNAL_COUNT];
+    for (i, v) in values.iter_mut().enumerate() {
+        *v = row.get(6 + i)?;
+    }
+    let after = 6 + crate::signals::SIGNAL_COUNT;
+    let cleared: Option<String> = row.get(after + 1)?;
+    let cleared = match cleared {
+        Some(text) => {
+            Some(crate::wallclock::parse_utc_text(&text).ok_or(StoreError::BadTimestamp(text))?)
+        }
+        None => None,
+    };
+    Ok(StoredEvent {
+        id: row.get(0)?,
+        ts: super::history::timestamp(row, 1)?,
+        kind,
+        code: row.get(3)?,
+        severity,
+        system_type: row.get(5)?,
+        values,
+        state: row.get(after)?,
+        cleared,
+        detail: row.get(after + 2)?,
+        snapshot_id: row.get(after + 3)?,
+    })
 }
 
 /// [`Store::insert_event`] on any connection, so it can run inside another
@@ -535,5 +677,87 @@ mod tests {
             .map(|s| EventSeverity::from(s).as_str())
             .to_vec();
         assert_eq!(names, ["CRITICAL", "PROTECTION", "LATCHED", "WARNING"]);
+    }
+
+    /// A fault log with two faults (one cleared), a warning and two system
+    /// events, a minute apart.
+    fn logs() -> Store {
+        let mut store = Store::open_in_memory().unwrap();
+        let mut e05 = fault(5);
+        e05.ts = ts("2026-11-24T10:00:00Z");
+        let id = store.insert_event(&e05).unwrap();
+        store.clear_event(id, ts("2026-11-24T10:05:00Z")).unwrap();
+        let mut e13 = fault(13);
+        e13.ts = ts("2026-11-24T10:01:00Z");
+        e13.kind = EventKind::Warning;
+        e13.severity = EventSeverity::Warning;
+        e13.frame = None;
+        store.insert_event(&e13).unwrap();
+        let mut e05_again = fault(5);
+        e05_again.ts = ts("2026-11-24T10:02:00Z");
+        store.insert_event(&e05_again).unwrap();
+        for (t, ty) in [
+            ("2026-11-24T09:59:00Z", SystemType::Startup),
+            ("2026-11-24T10:03:00Z", SystemType::ConfigAccepted),
+        ] {
+            store
+                .insert_event(&NewEvent::system(ts(t), ty, Some("boot 7".into())))
+                .unwrap();
+        }
+        store
+    }
+
+    #[test]
+    fn the_fault_log_reads_faults_and_warnings_newest_first() {
+        let store = logs();
+        let log = store.events(EventLog::Faults, None, 100).unwrap();
+        let rows: Vec<(Option<u8>, EventKind)> = log.iter().map(|e| (e.code, e.kind)).collect();
+        assert_eq!(
+            rows,
+            [
+                (Some(5), EventKind::Fault),
+                (Some(13), EventKind::Warning),
+                (Some(5), EventKind::Fault)
+            ]
+        );
+        let first = &log[2];
+        assert_eq!(first.ts, ts("2026-11-24T10:00:00Z"));
+        assert_eq!(first.cleared, Some(ts("2026-11-24T10:05:00Z")));
+        assert_eq!(first.severity, EventSeverity::Protection);
+        assert_eq!(first.state.as_deref(), Some("FAULT"));
+        assert!(close(first.values[7].unwrap(), 56.3), "t_cell_c at report");
+        assert_eq!(first.values[1], None, "current_a invalid at report");
+        assert_eq!(log[0].cleared, None, "the second E05 is still open");
+        assert_eq!(log[1].values, [None; crate::signals::SIGNAL_COUNT]);
+    }
+
+    #[test]
+    fn the_event_log_reads_system_events_with_from_and_limit() {
+        let store = logs();
+        let all = store.events(EventLog::System, None, 100).unwrap();
+        let types: Vec<_> = all.iter().map(|e| e.system_type.as_deref()).collect();
+        assert_eq!(types, [Some("CONFIG_ACCEPTED"), Some("STARTUP")]);
+        assert_eq!(all[0].detail.as_deref(), Some("boot 7"));
+        assert_eq!(
+            (all[0].kind, all[0].severity, all[0].code),
+            (EventKind::System, EventSeverity::Info, None)
+        );
+        let recent = store
+            .events(EventLog::System, Some(ts("2026-11-24T10:00:00Z")), 100)
+            .unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(store.events(EventLog::Faults, None, 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn open_fault_times_give_the_newest_open_raise_per_code() {
+        let store = logs();
+        assert_eq!(
+            store.open_fault_times().unwrap(),
+            [
+                (5, ts("2026-11-24T10:02:00Z")),
+                (13, ts("2026-11-24T10:01:00Z"))
+            ]
+        );
     }
 }

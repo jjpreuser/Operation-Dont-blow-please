@@ -16,7 +16,7 @@ in [`docs/testing/test-plan.md`](../docs/testing/test-plan.md).
 |---|---|
 | [`protocol`](protocol/) | The MCU ↔ Pi UART protocol V2 (version `0x03`): frames, CRC-16, typed messages, CONFIG decoding and checks. No I/O, no dependencies. `reference` holds the UART draft's example frames; the `sim` feature adds `SimMcu`, a simulated MCU end of the link. |
 | [`bess-core`](bess-core/) | The core service: link supervisor, fan duty, live state, event detector, the SQLite log, one tokio task per box of the architecture, and the `bess-core` binary. |
-| [`bess-display`](bess-display/) | The egui touchscreen app. For now a preview: it runs the real core against a demo MCU, with demo controls beside the screen. |
+| [`bess-display`](bess-display/) | The egui touchscreen app with the six D14 pages (Overview, Cells, Graphs, Faults, System, Admin; `docs/design/screen-layout.md`). For now a preview: it runs the real core against a demo MCU, with demo controls beside the screen. |
 
 ## Build and test
 
@@ -54,10 +54,20 @@ in `decisions.md` first.
 **Display preview** (any PC):
 
 ```sh
-cargo run -p bess-display            # 720 × 1280 portrait screen, scaled down, with demo controls
+cargo run -p bess-display            # 1280 × 720 landscape screen (D14), scaled down, with demo controls
 cargo run -p bess-display -- --kiosk # full-screen at 1:1, as on the Pi
 cargo run -p bess-display -- --data DIR  # keep the database and exports in DIR
+cargo run -p bess-display -- --screenshots DIR  # a PNG of every page in DIR, then close
 ```
+
+The screen follows the D14 mockup (`docs/design/mockups/screen-layout.html`)
+with the core's real data: the live state, the ring buffer and the database
+(graphs, fault log, event log, usage totals). What the core does not have yet
+says so on the page (D14 §4): SoH, fan speeds, clock status, IP address,
+backups and the parser's error counters. Admin opens with PIN 0000 (DD-105);
+the PIN, the session and the actions belong to `api_server`, so until then the
+PIN lives in memory and the actions that need the API say so instead of acting.
+Export CSV to USB writes to `exports/`, which stands in for the stick.
 
 The preview's core writes a real database, `bess.db`, in `bess-display-preview`
 in the temp folder (or `--data DIR`). It is kept between runs, so 10-min records

@@ -3,21 +3,27 @@
 //! There is no API yet, so this preview runs the real `bess-core` core
 //! (every task, `Core::run`) inside the app, against a demo MCU over the
 //! real UART bytes (see `pipeline` and `sim`). The core writes a real
-//! database, which the demo panel exports as CSV (see `export`).
-//! The window shows the screen at the Touch Display 2 size (720 × 1280,
-//! portrait, DD-89), scaled to fit, with demo controls on the right.
+//! database, which the screens read (see `data`) and the demo panel exports
+//! as CSV (see `export`).
+//! The window shows the D14 screens (see `ui`) at the Touch Display 2 size
+//! turned 90°: landscape, 1280 × 720 (DD-89, DD-102, DD-105), scaled down,
+//! with demo controls on the right.
 //!
 //! ```text
-//! bess-display [--kiosk] [--data DIR]
+//! bess-display [--kiosk] [--data DIR] [--screenshots DIR]
 //! ```
 //!
 //! `--kiosk` runs full-screen at 1:1 without the demo controls, as on the
-//! Pi. `--data` is where the database (`bess.db`) and the exports
+//! Pi. `--screenshots` shows every page in turn at 1:1, saves each as a PNG
+//! in DIR and closes (see `shots`). `--data` is where the database (`bess.db`) and the exports
 //! (`exports/`) go; by default `bess-display-preview` in the temp folder.
 //! The database is kept between runs, so 10-min and daily records build up.
 
+mod data;
 mod export;
 mod pipeline;
+mod png;
+mod shots;
 mod sim;
 mod ui;
 
@@ -32,8 +38,8 @@ use sim::Mode;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// Screen scale in the desktop window: 720 × 1280 shown as 450 × 800.
-const PREVIEW_ZOOM: f32 = 0.625;
+/// Screen scale in the desktop window: 1280 × 720 shown as 960 × 540.
+const PREVIEW_ZOOM: f32 = 0.75;
 /// Width of the demo panel, in points.
 const DEMO_WIDTH: f32 = 520.0;
 /// How often the panel re-reads the database row counts.
@@ -96,11 +102,15 @@ struct App {
     runtime: tokio::runtime::Runtime,
     preview: Preview,
     export: ExportPanel,
+    screen: ui::Screen,
+    stored: data::Stored,
+    started: Instant,
     demo: bool,
+    shots: Option<shots::Shots>,
 }
 
 impl App {
-    fn new(demo: bool, data: &std::path::Path) -> App {
+    fn new(demo: bool, data: &std::path::Path, shots: Option<PathBuf>) -> App {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_time()
@@ -124,11 +134,20 @@ impl App {
             last: None,
             counts: None,
         };
+        let stored = data::Stored::new(
+            preview.db.clone(),
+            preview.ring.clone(),
+            jiff::tz::TimeZone::system(),
+        );
         App {
             runtime,
             preview,
             export,
+            screen: ui::Screen::new(),
+            stored,
+            started: Instant::now(),
             demo,
+            shots: shots.map(shots::Shots::new),
         }
     }
 
@@ -190,6 +209,8 @@ impl App {
             link.state, link.outages
         ));
         ui.separator();
+        self.screen_section(ui);
+        ui.separator();
         self.export_section(ui);
         ui.separator();
         ui.label("Core events (newest first)");
@@ -200,6 +221,28 @@ impl App {
                     .size(13.0),
             );
         }
+    }
+
+    /// The screen timers and the PIN lock (the mockup's demo buttons).
+    fn screen_section(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Screen");
+        ui.label("Admin PIN 0000 (DD-105). Admin locks after 2 min without a touch, every page goes back to Overview after 5 min.");
+        let back = |s: &mut ui::Screen, secs: u64| {
+            if let Some(t) = Instant::now().checked_sub(Duration::from_secs(secs)) {
+                s.last_touch = t;
+            }
+        };
+        ui.horizontal(|ui| {
+            if ui.button("2 min without a touch").clicked() {
+                back(&mut self.screen, 121);
+            }
+            if ui.button("5 min without a touch").clicked() {
+                back(&mut self.screen, 301);
+            }
+            if ui.button("Clear PIN lock").clicked() {
+                self.screen.admin.clear_lock();
+            }
+        });
     }
 
     /// Export to CSV what the core stored (S10.11), as the dashboard
@@ -291,7 +334,8 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let view = self.preview.live.borrow().clone();
+        let live = self.preview.live.borrow().clone();
+        let link = self.preview.link.borrow().clone();
         if self.demo {
             egui::Panel::right("demo")
                 .resizable(false)
@@ -300,12 +344,35 @@ impl eframe::App for App {
                     egui::ScrollArea::vertical().show(ui, |ui| self.demo_panel(ui));
                 });
         }
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.set_max_width(ui::SCREEN_WIDTH);
-                ui::screen(ui, &view);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(0x0a, 0x0b, 0x0d)))
+            .show(ui, |ui| {
+                let margin = if self.demo {
+                    egui::vec2(10.0, 10.0)
+                } else {
+                    egui::Vec2::ZERO
+                };
+                let rect = egui::Rect::from_min_size(ui.max_rect().min + margin, ui::SCREEN_SIZE);
+                let mut ctx = ui::Ctx {
+                    live: &live,
+                    link: &link,
+                    now: jiff::Timestamp::now(),
+                    stored: &mut self.stored,
+                    export: &self.export.sources,
+                    started: self.started,
+                };
+                self.screen.show(ui, rect, &mut ctx);
+                if let Some(shots) = &mut self.shots
+                    && let Some(shot) = shots.frame(ui.ctx(), rect)
+                {
+                    // The E-STOP shot: the demo MCU's E-STOP and imbalance.
+                    let mut mcu = lock(&self.preview.mcu);
+                    mcu.controls.e_stop = shot == "estop";
+                    mcu.controls.imbalance = shot == "estop";
+                    drop(mcu);
+                    self.screen.prepare_shot(shot);
+                }
             });
-        });
         ui.ctx().request_repaint_after(Duration::from_millis(100));
     }
 
@@ -318,18 +385,23 @@ impl eframe::App for App {
 
 struct Args {
     kiosk: bool,
+    shots: Option<PathBuf>,
     data: PathBuf,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
         kiosk: false,
+        shots: None,
         data: std::env::temp_dir().join("bess-display-preview"),
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--kiosk" => args.kiosk = true,
+            "--screenshots" => {
+                args.shots = Some(it.next().ok_or("--screenshots needs a folder")?.into());
+            }
             "--data" => args.data = it.next().ok_or("--data needs a folder")?.into(),
             other => return Err(format!("unknown argument {other}")),
         }
@@ -341,17 +413,28 @@ fn main() -> eframe::Result {
     let args = match parse_args() {
         Ok(args) => args,
         Err(e) => {
-            eprintln!("bess-display: {e}\nusage: bess-display [--kiosk] [--data DIR]");
+            eprintln!(
+                "bess-display: {e}\nusage: bess-display [--kiosk] [--data DIR] [--screenshots DIR]"
+            );
             std::process::exit(2);
         }
     };
     let kiosk = args.kiosk;
-    let zoom = if kiosk { 1.0 } else { PREVIEW_ZOOM };
+    let shots = args.shots.clone();
+    let zoom = if kiosk || shots.is_some() {
+        1.0
+    } else {
+        PREVIEW_ZOOM
+    };
     let viewport = if kiosk {
         egui::ViewportBuilder::default().with_fullscreen(true)
+    } else if shots.is_some() {
+        egui::ViewportBuilder::default().with_inner_size(ui::SCREEN_SIZE)
     } else {
-        egui::ViewportBuilder::default()
-            .with_inner_size([(ui::SCREEN_WIDTH + DEMO_WIDTH + 30.0) * zoom, 1280.0 * zoom])
+        egui::ViewportBuilder::default().with_inner_size([
+            (ui::SCREEN_SIZE.x + DEMO_WIDTH + 20.0) * zoom,
+            (ui::SCREEN_SIZE.y + 20.0) * zoom,
+        ])
     };
     let options = eframe::NativeOptions {
         viewport: viewport.with_title("BESS monitor (preview)"),
@@ -363,7 +446,8 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             cc.egui_ctx.set_zoom_factor(zoom);
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
-            Ok(Box::new(App::new(!kiosk, &args.data)))
+            let demo = !kiosk && shots.is_none();
+            Ok(Box::new(App::new(demo, &args.data, shots)))
         }),
     )
 }
