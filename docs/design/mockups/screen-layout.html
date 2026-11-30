@@ -8,7 +8,7 @@
   D14 screen layout mockup (docs/design/screen-layout.md, DD-102 to DD-104).
   The Touch Display 2 (DD-89) turned 90 degrees: landscape, 1280 x 720, with
   all six pages, fake data and demo controls. A design aid only: no code is
-  shared with bess-display. Self-contained, works offline. Demo PIN: 1234.
+  shared with bess-display. Self-contained, works offline. Demo PIN: 0000 (the first PIN, DD-105).
 -->
 <style>
 :root {
@@ -149,7 +149,7 @@ html, body { margin: 0; height: 100%; background: #0a0b0d; color: var(--text);
   </div>
   <div id="demo">
     <h1>D14 screen mockup</h1>
-    <div class="note">Touch Display 2 turned 90°: landscape, 1280 × 720 (DD-89, DD-102). Pages per <code>docs/design/screen-layout.md</code>. All values are fake. Admin PIN: <code>1234</code>.</div>
+    <div class="note">Touch Display 2 turned 90°: landscape, 1280 × 720 (DD-89, DD-102). Pages per <code>docs/design/screen-layout.md</code>. All values are fake. Admin PIN: <code>0000</code> (DD-105).</div>
 
     <h3>BMS state</h3>
     <label><input type="radio" name="mode" value="CHARGING" checked> Charging (+7.95 A)</label>
@@ -226,7 +226,7 @@ const S = {
   hot: false, lowSoc: false, ntc4: true, sohOk: true,
   soc: 64.0, inAh: 4.21, outAh: 2.05, inWh: 55.3, outWh: 26.9,
   live: null, lastUpdate: now0, lastTouch: now0,
-  admin: { open: false, entered: '', tries: 5, lockUntil: 0, pin: '1234' },
+  admin: { open: false, entered: '', tries: 5, lockUntil: 0, pin: '0000' },
   pinFlow: null, modal: null, scale: 'fit', brightness: 100, off: false,
 };
 
