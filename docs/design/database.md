@@ -1,6 +1,6 @@
 # D2 – Database layout (SQLite)
 
-Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-22, DD-36, DD-41, DD-43) and on 2026-10-29 for D10 (per-fan speed `fan1_rpm`, `fan2_rpm`, DD-58); in review from 2026-10-29 for DD-72 and DD-73 from the D8 sweep (both agreed 2026-11-02), **agreed again 2026-11-25** (the `soh` table still changes with D11, section 5); `core_state.energy_baseline` removed 2026-10-29 (left over from the dropped MCU energy counters, DD-08); open points in section 5. **Code** since 2026-11-24: `monitor/bess-core/src/db/` (schema version 1 = every table below, migrations, writes for `agg_10min`, `agg_daily`, `event`, `snapshot`, `snapshot_sample`, `mcu_config`, `core_state`, the size guard; one `db_writer` thread, DD-15, DD-99); details settled while writing it are DD-96 (agreed 2026-11-24). Builds on DD-04 (storage tiers), DD-05 (wide tables), DD-06 (UTC ISO text timestamps), DD-07 (two-stage snapshots), DD-09 (daily at 00:00 local), DD-10 (`sample_count`), DD-11 (no timestamps without valid clock), DD-12 (WAL, `synchronous=FULL`) and DD-15 (single writer).
+Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-22, DD-36, DD-41, DD-43) and on 2026-10-29 for D10 (per-fan speed `fan1_rpm`, `fan2_rpm`, DD-58); in review from 2026-10-29 for DD-72 and DD-73 from the D8 sweep (both agreed 2026-11-02), **agreed again 2026-11-25** (the `soh` table still changes with D11, section 5); system types `ADMIN_LOGIN`, `PIN_CHANGED`, `SOH_BASELINE_RESET` added 2026-11-30 for the Admin page (DD-103; in the code a schema migration, since the list has a CHECK, DD-96); `core_state.energy_baseline` removed 2026-10-29 (left over from the dropped MCU energy counters, DD-08); open points in section 5. **Code** since 2026-11-24: `monitor/bess-core/src/db/` (schema version 1 = every table below, migrations, writes for `agg_10min`, `agg_daily`, `event`, `snapshot`, `snapshot_sample`, `mcu_config`, `core_state`, the size guard; one `db_writer` thread, DD-15, DD-99); details settled while writing it are DD-96 (agreed 2026-11-24). Builds on DD-04 (storage tiers), DD-05 (wide tables), DD-06 (UTC ISO text timestamps), DD-07 (two-stage snapshots), DD-09 (daily at 00:00 local), DD-10 (`sample_count`), DD-11 (no timestamps without valid clock), DD-12 (WAL, `synchronous=FULL`) and DD-15 (single writer).
 
 ## 1. Signal set
 
@@ -58,7 +58,7 @@ erDiagram
         INTEGER code "Table A error code 1-19 (20-32 = unknown bit, DD-68), NULL for SYSTEM"
         TEXT severity "CRITICAL, PROTECTION, LATCHED, WARNING or INFO"
         TEXT source "MCU or PI (E12, DD-39)"
-        TEXT system_type "SYSTEM only: STARTUP, SHUTDOWN, LOG_GAP, STATE_CHANGE, MCU_RESTART, CONFIG_CHANGE, CONFIG_ACCEPTED, CONFIG_REJECTED, FW_CHANGE, FAULT_RESET, TIME_INVALID, TIME_ADJUSTED, PIN_LOCK, SNAPSHOT_DELETED, BACKUP_FAILED, FAN_CTRL_RESET, FRAMES_LOST, FAN_REENABLED"
+        TEXT system_type "SYSTEM only: STARTUP, SHUTDOWN, LOG_GAP, STATE_CHANGE, MCU_RESTART, CONFIG_CHANGE, CONFIG_ACCEPTED, CONFIG_REJECTED, FW_CHANGE, FAULT_RESET, TIME_INVALID, TIME_ADJUSTED, PIN_LOCK, SNAPSHOT_DELETED, BACKUP_FAILED, FAN_CTRL_RESET, FRAMES_LOST, FAN_REENABLED, ADMIN_LOGIN, PIN_CHANGED, SOH_BASELINE_RESET"
         REAL SIG "15 signal columns from the raising frame, values at report (DD-22)"
         TEXT state "MCU state in that frame"
         INTEGER validity "validity bits of that frame (DD-41)"
@@ -138,7 +138,7 @@ Everything goes through `db_writer` (DD-15).
 |---|---|---|
 | `agg_10min` | aggregator | Every 10 min, on the interval boundary |
 | `agg_daily` | aggregator | 00:00 local, from the finished day's `agg_10min` rows (DD-09) |
-| `event` | event_detector, link_supervisor (link state, MCU restart, config), api_server (fault reset, PIN lock, fan re-enable), clock_manager (time invalid/adjusted), maintenance (snapshot deleted, backup failed), fan_controller (fan controller reset), uart_rx (frames lost), core start-up (start-up, log gap) | Within 1 s (S10.5); `cleared_ts` updated when the fault clears |
+| `event` | event_detector, link_supervisor (link state, MCU restart, config), api_server (fault reset, PIN lock, fan re-enable, Admin login, PIN changed, SoH baseline reset), clock_manager (time invalid/adjusted), maintenance (snapshot deleted, backup failed), fan_controller (fan controller reset), uart_rx (frames lost), core start-up (start-up, log gap) | Within 1 s (S10.5); `cleared_ts` updated when the fault clears |
 | `mcu_config` | link_supervisor | Each CONFIG it validates (new identity only) |
 | `snapshot`, `snapshot_sample` | event_detector | 60 s before at once, then appended every ~10 s (DD-07) |
 | `soh` | aggregator | When a valid rest-to-rest measurement is done, at most once a day (S10.9) |
