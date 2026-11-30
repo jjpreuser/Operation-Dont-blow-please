@@ -4,7 +4,7 @@ Status: **Proposed 2026-11-30**, first draft of the pages, the navigation and th
 
 Requirements: S8.1–S8.13 (touchscreen values, Table B), S9.3–S9.12 (pages, graphs, logs, System info, PIN-protected actions), S10.11–S10.14 (CSV, database download, backups), S6.6 / DD-85 (Re-enable fan), S10.9 / DD-65 (SoH baseline reset).
 
-This document says **what is on each page and where its data comes from**. Colours, fonts and the exact drawing come with the visual mockups; the bess-display preview (card C4) shows a first single-page version that becomes the Overview page.
+This document says **what is on each page and where its data comes from**. A clickable mockup of all six pages with fake data and demo controls (state, link, faults, timers) is in [mockups/screen-layout.html](mockups/screen-layout.html): open it in a browser, no internet needed, demo PIN 1234. It is a design aid only; the bess-display preview (card C4) shows a first single-page version that becomes the Overview page.
 
 ## 1. Principles
 

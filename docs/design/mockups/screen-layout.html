@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BESS screen mockup</title>
+<!--
+  D14 screen layout mockup (docs/design/screen-layout.md, DD-102 to DD-104).
+  The 720 x 1280 portrait Touch Display 2 (DD-89) with all six pages, fake data
+  and demo controls. A design aid only: no code is shared with bess-display.
+  Self-contained, works offline. Demo PIN: 1234.
+-->
+<style>
+:root {
+  --bg: #121418; --strip: #1a1d23; --tile: #262a32; --tile2: #1f2229; --line: #353a44;
+  --text: #ebebeb; --dim: #a0a0a0; --grey: #6e6e6e;
+  --yellow: #f2c43a; --red: #d63a30; --green: #34a05a; --blue: #3a78d6; --idle: #464c58; --unk: #8c5ab4;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0a0b0d; color: var(--text);
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+#app { display: flex; gap: 28px; padding: 20px; height: 100%; justify-content: center; align-items: flex-start; }
+#frameWrap { flex: none; position: relative; }
+#screen { position: absolute; top: 0; left: 0; width: 720px; height: 1280px; transform-origin: 0 0;
+  background: var(--bg); display: flex; flex-direction: column; overflow: hidden; border-radius: 4px;
+  box-shadow: 0 0 0 14px #000, 0 0 0 16px #2c2f36; font-size: 32px; user-select: none; }
+
+/* status strip, banners, tab bar */
+#strip { flex: none; height: 96px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px; background: var(--strip); border-bottom: 2px solid var(--line); cursor: pointer; }
+.badge { font-size: 30px; font-weight: 700; padding: 10px 18px; border-radius: 12px; color: #fff; min-width: 210px; text-align: center; }
+.socbig { font-size: 52px; font-weight: 700; }
+.socbig small { font-size: 26px; color: var(--dim); font-weight: 400; margin-right: 8px; }
+.upd { text-align: right; }
+.upd .t { font-size: 34px; font-variant-numeric: tabular-nums; }
+.upd .l { font-size: 22px; color: var(--dim); }
+.banner { flex: none; height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 20px; font-size: 27px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.banner b { flex: none; }
+.banner span { overflow: hidden; text-overflow: ellipsis; }
+.b-red { background: var(--red); color: #fff; }
+.b-grey { background: #5a5a60; color: #fff; }
+.b-blue { background: #46507a; color: #fff; }
+#content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; position: relative; scrollbar-width: none; }
+#content::-webkit-scrollbar { display: none; }
+#tabs { flex: none; height: 112px; display: grid; grid-template-columns: repeat(6, 1fr); background: var(--strip); border-top: 2px solid var(--line); }
+.tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--dim);
+  font-size: 22px; cursor: pointer; position: relative; border-top: 6px solid transparent; }
+.tab svg { width: 44px; height: 44px; }
+.tab.on { color: #fff; border-top-color: var(--blue); background: #20242c; }
+.tab .count { position: absolute; top: 8px; right: 22px; min-width: 34px; height: 34px; border-radius: 17px; font-size: 22px;
+  font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 8px; }
+
+/* building blocks */
+.tile { background: var(--tile); border-radius: 14px; padding: 12px 16px; }
+.tile .lab { font-size: 24px; color: var(--dim); }
+.tile .val { font-size: 50px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.warn { background: var(--yellow) !important; color: #111 !important; }
+.warn .lab { color: #333 !important; }
+.alarm { background: var(--red) !important; color: #fff !important; }
+.alarm .lab { color: #fde !important; }
+.stale, .stale .val, .stale .lab { color: var(--grey) !important; }
+.row { display: flex; gap: 12px; }
+.row > * { flex: 1; min-width: 0; }
+.sect { margin-top: 14px; }
+.h { font-size: 26px; color: var(--dim); margin: 18px 4px 8px; text-transform: uppercase; letter-spacing: 1px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 104px; padding: 0 26px; border-radius: 14px;
+  background: #313744; color: #fff; font-size: 30px; cursor: pointer; border: 2px solid transparent; }
+.btn.primary { background: var(--blue); }
+.btn.danger { background: var(--red); }
+.btn.off { opacity: .35; cursor: default; }
+.chip { display: inline-flex; align-items: center; height: 72px; padding: 0 22px; border-radius: 36px; background: var(--tile);
+  font-size: 26px; cursor: pointer; margin: 0 8px 8px 0; white-space: nowrap; }
+.chip.on { background: var(--blue); color: #fff; }
+.dim { color: var(--dim); }
+.small { font-size: 24px; }
+.list .item { background: var(--tile); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+.kv { display: flex; justify-content: space-between; gap: 16px; padding: 14px 4px; border-bottom: 1px solid var(--line); font-size: 27px; }
+.kv > :first-child { color: var(--dim); flex: none; }
+.kv > :last-child { text-align: right; }
+.sev { display: inline-block; font-size: 22px; padding: 4px 10px; border-radius: 8px; font-weight: 700; }
+.sev-Critical { background: var(--red); color: #fff; }
+.sev-Latched { background: #b5562a; color: #fff; }
+.sev-Protection { background: #c97a2a; color: #fff; }
+.sev-Warning { background: var(--yellow); color: #111; }
+.fault-card { border-left: 10px solid var(--yellow); }
+.fault-card.Critical { border-left-color: var(--red); }
+.fault-card.Protection, .fault-card.Latched { border-left-color: #c97a2a; }
+
+/* keypad */
+.pad { display: grid; grid-template-columns: repeat(3, 150px); gap: 18px; justify-content: center; margin-top: 26px; }
+.key { height: 120px; border-radius: 18px; background: var(--tile); font-size: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.key:active, .btn:active, .chip:active, .tab:active { filter: brightness(1.3); }
+.dots { display: flex; gap: 22px; justify-content: center; margin-top: 18px; }
+.dots i { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--dim); }
+.dots i.f { background: var(--text); border-color: var(--text); }
+
+/* modal and toast inside the screen */
+#modal { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 5; }
+#modal.on { display: flex; }
+.dialog { width: 640px; background: #22262e; border-radius: 20px; padding: 28px; box-shadow: 0 10px 40px #000; }
+.dialog h2 { margin: 0 0 14px; font-size: 36px; }
+.dialog p { font-size: 28px; line-height: 1.35; color: #d8d8d8; margin: 10px 0; }
+.dialog .btns { display: flex; gap: 16px; margin-top: 24px; }
+.dialog .btns .btn { flex: 1; }
+#toast { position: absolute; left: 24px; right: 24px; bottom: 130px; background: #2f6b45; color: #fff; padding: 22px; border-radius: 14px;
+  font-size: 27px; z-index: 6; display: none; }
+#toast.on { display: block; }
+#off { position: absolute; inset: 0; background: #000; z-index: 9; display: none; align-items: center; justify-content: center;
+  color: #444; font-size: 28px; text-align: center; }
+#off.on { display: flex; }
+
+/* demo panel */
+#demo { width: 330px; flex: none; font-size: 14px; background: #16181c; border: 1px solid #2a2d33; border-radius: 10px; padding: 14px 16px;
+  max-height: calc(100vh - 40px); overflow-y: auto; }
+#demo h1 { font-size: 17px; margin: 0 0 4px; }
+#demo h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8a8f99; margin: 16px 0 6px; }
+#demo label { display: block; padding: 3px 0; cursor: pointer; }
+#demo .note { color: #8a8f99; font-size: 12.5px; line-height: 1.4; }
+#demo button { font: inherit; background: #2a2f38; color: #ddd; border: 1px solid #3a404b; border-radius: 6px; padding: 5px 9px; margin: 3px 4px 3px 0; cursor: pointer; }
+#demo button:hover { background: #343a45; }
+#demo code { background: #23262c; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="frameWrap">
+    <div id="screen">
+      <div id="strip" data-act="home"></div>
+      <div id="banners"></div>
+      <div id="content"></div>
+      <div id="tabs"></div>
+      <div id="modal"></div>
+      <div id="toast"></div>
+      <div id="off"></div>
+    </div>
+  </div>
+  <div id="demo">
+    <h1>D14 screen mockup</h1>
+    <div class="note">Touch Display 2, 720 × 1280 portrait (DD-89). Pages per <code>docs/design/screen-layout.md</code>. All values are fake. Admin PIN: <code>1234</code>.</div>
+
+    <h3>BMS state</h3>
+    <label><input type="radio" name="mode" value="CHARGING" checked> Charging (+7.95 A)</label>
+    <label><input type="radio" name="mode" value="DISCHARGING"> Discharging (−3.20 A)</label>
+    <label><input type="radio" name="mode" value="IDLE"> Idle (0.02 A, time to full hidden)</label>
+
+    <h3>Link</h3>
+    <label><input type="radio" name="link" value="ONLINE" checked> Online</label>
+    <label><input type="radio" name="link" value="OFFLINE"> BMS communication lost (OFFLINE)</label>
+    <label><input type="radio" name="link" value="WAIT_CONFIG"> Waiting for BMS configuration</label>
+    <label><input type="checkbox" id="coreLost"> Core stopped (monitor service restarting)</label>
+
+    <h3>Faults</h3>
+    <div id="faultBoxes"></div>
+
+    <h3>Values</h3>
+    <label><input type="checkbox" id="hot"> Hot battery (46.3 °C, yellow)</label>
+    <label><input type="checkbox" id="lowSoc"> Low SoC (17 %, yellow)</label>
+    <label><input type="checkbox" id="ntc4" checked> NTC4 (air in) fitted</label>
+    <label><input type="checkbox" id="sohOk" checked> SoH measured (else "being measured")</label>
+
+    <h3>Timers</h3>
+    <button data-demo="idle2">2 min without touch</button>
+    <button data-demo="idle5">5 min without touch</button>
+    <button data-demo="unlock">Clear PIN lock</button>
+
+    <h3>View</h3>
+    <button data-demo="fit">Fit window</button>
+    <button data-demo="one">1:1 pixels</button>
+    <div class="note" style="margin-top:8px">On the real 5-inch panel the screen is about 62 × 110 mm (≈ 295 px per inch), so 1:1 on a PC monitor looks about 3× bigger than on the Pi.</div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ---------- static data ----------
+const TABLE_A = {
+  E01: ['OVERVOLTAGE', 'Protection', 'A cell voltage is above the maximum cell voltage. Charging stopped.'],
+  E02: ['UNDERVOLTAGE', 'Protection', 'A cell voltage is below the minimum cell voltage. Discharging stopped.'],
+  E03: ['OVERCURRENT_CHARGE', 'Latched', 'Charge current is above the charge current limit.'],
+  E04: ['OVERCURRENT_DISCHARGE', 'Latched', 'Discharge current is above the discharge current limit.'],
+  E05: ['OVERHEATING', 'Protection', 'Battery temperature > 55 °C. Battery cut off, fans 100 %.'],
+  E07: ['SHORT_CIRCUIT', 'Critical', 'Short circuit detected at the output. All outputs off.'],
+  E08: ['ESTOP', 'Critical', 'Emergency stop pressed. All outputs off.'],
+  E09: ['TEMP_SENSOR_FAULT', 'Critical', 'A temperature sensor is open, shorted or implausible.'],
+  E11: ['PI_COMM_LOST', 'Warning', 'No data exchange between MCU and Raspberry Pi.'],
+  E12: ['FAN_FAULT', 'Warning', 'Fan does not reach expected speed.'],
+  E13: ['CELL_IMBALANCE', 'Warning', 'Voltage difference between cells larger than allowed.'],
+  E16: ['TERMINAL_OVERTEMP', 'Critical', 'Terminal joint (NTC2) too hot, or much hotter than the cells. All outputs off.'],
+  E17: ['ENCLOSURE_OVERTEMP', 'Warning', 'Air downstream of the battery (NTC3) too hot. Fans 100 %.'],
+  E18: ['CHARGE_OVERTEMP', 'Protection', 'Battery temperature too high for charging (> 50 °C). Charging stopped.'],
+};
+const SEV_RANK = { Critical: 0, Latched: 1, Protection: 1, Warning: 2 };
+const SEV_LABEL = { Critical: 'Critical', Latched: 'Latched protection', Protection: 'Protection', Warning: 'Warning' };
+const DEMO_FAULTS = [
+  ['E08', 'E-STOP pressed (Critical)'],
+  ['E09', 'Terminal sensor fault (Critical)'],
+  ['E04', 'Discharge over-current (latched)'],
+  ['E13', 'Cell imbalance (Warning)'],
+  ['E17', 'Enclosure over-temp (Warning)'],
+  ['E12', 'Fan 2 dead, switched off (E12)'],
+];
+const CAP_AH = 9.6;
+const LIMITS = { cellYHi: 3.50, cellYLo: 2.90, cellRHi: 3.65, cellRLo: 2.50, tYHi: 45, tYLo: 10,
+  tCellRChg: 50, tCellRDis: 55, tTermR: 70, tAirR: 50, socYLo: 20, socYHi: 85 };
+
+// ---------- state ----------
+const now0 = Date.now();
+const S = {
+  page: 'overview', ftab: 'active', group: 'temps', range: '24h', hidden: {}, tap: null,
+  sevF: 'All', dateF: '30d', sortF: 'time', evF: 'All', detail: null, adminSub: null,
+  mode: 'CHARGING', link: 'ONLINE', coreLost: false,
+  faults: {}, // code -> since
+  hot: false, lowSoc: false, ntc4: true, sohOk: true,
+  soc: 64.0, inAh: 4.21, outAh: 2.05, inWh: 55.3, outWh: 26.9,
+  live: null, lastUpdate: now0, lastTouch: now0,
+  admin: { open: false, entered: '', tries: 5, lockUntil: 0, pin: '1234' },
+  pinFlow: null, modal: null, scale: 'fit', brightness: 100, off: false,
+};
+
+// ---------- helpers ----------
+const $ = (s) => document.querySelector(s);
+const pad = (n) => String(n).padStart(2, '0');
+const hms = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const dayLab = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const dm = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const mon = (t) => new Date(t).toLocaleDateString('en-GB', { month: 'short', year: '2-digit' });
+const fix = (x, d) => (x == null || Number.isNaN(x)) ? 'N/A' : x.toFixed(d);
+const sgn = (x, d) => (x == null) ? 'N/A' : (x < 0 ? '−' : '+') + Math.abs(x).toFixed(d);
+const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+const hhmm = (h) => { const m = Math.round(h * 60); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+function noise(t, k) { const x = Math.sin(t * 1e-3 * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x) - 0.5; }
+const OFF = new Date().getTimezoneOffset() * 60000; // local = utc - OFF
+const localFloor = (t, step) => Math.floor((t - OFF) / step) * step + OFF;
+
+// ---------- the fake battery day (history) ----------
+function model(t) {
+  const d = new Date(t);
+  const h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+  const day = Math.floor((t - OFF) / 864e5);
+  const cs = 14, ce = 14.75;
+  let I, soc;
+  if (h < 6) { I = 0.02; soc = 85; }
+  else if (h < cs) { I = -0.7; soc = 85 - (h - 6) / (cs - 6) * 58; }
+  else if (h < ce) { I = 7.95; soc = 27 + (h - cs) / (ce - cs) * 58; }
+  else { I = 0.02; soc = 85; }
+  if (Math.abs(I) > 0.1) I += noise(t, 1) * 0.15;
+  const pack = 12.9 + (soc - 20) / 65 * 0.5 + (I > 1 ? 0.35 : I < -0.1 ? -0.08 : 0) + noise(t, 2) * 0.02;
+  const heat = h >= cs ? 6 * (h < ce ? (h - cs) / (ce - cs) : Math.exp(-(h - ce) / 1.5)) : 0;
+  const amb = 22 + 2.5 * Math.sin((h - 9) / 24 * 2 * Math.PI) + 1.5 * Math.sin(day / 5);
+  const t_cell = amb + 3 + heat + noise(t, 3) * 0.3;
+  const o = {
+    soc, pack_v: pack, cur: I, pow: pack * I, t_cell,
+    t_term: amb + 2.5 + heat * 1.2 + noise(t, 4) * 0.3,
+    t_aout: amb + 1.5 + heat * 0.6 + noise(t, 5) * 0.3,
+    t_ain: amb + noise(t, 6) * 0.3,
+  };
+  [0.004, -0.003, 0.009, -0.002].forEach((b, i) => { o['cg' + (i + 1)] = pack / 4 + b + noise(t, 7 + i) * 0.002; });
+  o.duty = fanDuty(t_cell);
+  o.rpm1 = o.duty ? o.duty * 28 + noise(t, 12) * 30 : 0;
+  o.rpm2 = o.duty ? o.duty * 27.6 + noise(t, 13) * 30 : 0;
+  return o;
+}
+function fanDuty(t) { if (t < 27) return 0; if (t < 30) return 30; return Math.min(100, 30 + (t - 30) / 20 * 70); }
+const sohAt = (day) => 97.8 - (day % 1000) * 0.004 + noise(day * 864e5, 20) * 0.6;
+
+// ---------- live values (the demo screen) ----------
+function tickLive() {
+  const t = Date.now();
+  if (S.link === 'ONLINE' && !S.coreLost) {
+    let I = S.mode === 'CHARGING' ? 7.95 : S.mode === 'DISCHARGING' ? -3.2 : 0.02;
+    if (S.faults.E08 || S.faults.E04) I = 0;
+    I += Math.abs(I) > 0.1 ? noise(t, 1) * 0.08 : 0;
+    S.soc = Math.min(100, Math.max(0, S.soc + I / 3600 / CAP_AH * 100 * 20));
+    const soc = S.lowSoc ? 17 : S.soc;
+    const pack = 12.9 + (soc - 20) / 65 * 0.5 + (I > 1 ? 0.35 : I < -0.1 ? -0.08 : 0) + noise(t, 2) * 0.01;
+    const t_cell = S.hot ? 46.3 : 31.2 + noise(t, 3) * 0.2;
+    const v = {
+      soc, pack_v: pack, cur: I, pow: pack * I, t_cell,
+      t_term: S.faults.E09 ? null : 29.8 + noise(t, 4) * 0.2,
+      t_aout: S.faults.E17 ? 51.2 : 27.5 + noise(t, 5) * 0.2,
+      t_ain: S.ntc4 ? 22.4 + noise(t, 6) * 0.2 : undefined,
+      cg: [3.321, 3.318, S.faults.E13 ? 3.389 : 3.334, 3.325].map((x, i) => x + noise(t, 7 + i) * 0.001),
+    };
+    const ah = Math.abs(I) / 3600 * 20, wh = Math.abs(pack * I) / 3600 * 20;
+    if (I > 0.1) { S.inAh += ah; S.inWh += wh; } else if (I < -0.1) { S.outAh += ah; S.outWh += wh; }
+    S.live = v;
+    S.lastUpdate = t;
+  }
+}
+
+// ---------- derived state ----------
+const activeFaults = () => Object.keys(S.faults).map((c) => ({ code: c, name: TABLE_A[c][0], sev: TABLE_A[c][1], desc: TABLE_A[c][2], since: S.faults[c] }))
+  .sort((a, b) => SEV_RANK[a.sev] - SEV_RANK[b.sev] || a.code.localeCompare(b.code));
+const stale = () => S.link === 'OFFLINE' || S.coreLost;
+const hidden = () => S.link === 'WAIT_CONFIG';
+function shownState() {
+  const f = activeFaults();
+  if (S.faults.E08) return 'E-STOP';
+  if (f.some((x) => x.sev !== 'Warning')) return 'FAULT';
+  if (stale()) return 'OFFLINE';
+  if (hidden()) return 'IDLE';
+  return S.mode;
+}
+const STATE_COL = { 'E-STOP': '#d63a30', FAULT: '#d63a30', OFFLINE: '#5a5a60', CHARGING: '#34a05a', DISCHARGING: '#3a78d6', IDLE: '#464c58' };
+function fan() {
+  const v = S.live;
+  if (S.faults.E08) return { duty: 0, rpm: [0, 0], reason: 'E-STOP → off' };
+  if (hidden()) return { duty: 100, rpm: [2800, 2760], reason: 'no CONFIG → 100 %' };
+  if (stale()) return { duty: 100, rpm: [2800, 2760], reason: 'OFFLINE → 100 %' };
+  if (S.faults.E12) return { duty: 100, rpm: [2800, 0], reason: 'fan 2 off (E12) → fan 1 100 %' };
+  if (S.faults.E17) return { duty: 100, rpm: [2800, 2760], reason: 'E17 → 100 %' };
+  const d = Math.round(fanDuty(v.t_cell));
+  return { duty: d, rpm: [Math.round(d * 28 / 30) * 30, Math.round(d * 27.6 / 30) * 30], reason: 'battery curve' };
+}
+function level(kind, x) {
+  if (x == null) return '';
+  const charging = S.mode === 'CHARGING';
+  switch (kind) {
+    case 'cell': return (x >= LIMITS.cellRHi || x <= LIMITS.cellRLo) ? 'alarm' : (x >= LIMITS.cellYHi || x <= LIMITS.cellYLo) ? 'warn' : '';
+    case 't_cell': return x >= (charging ? LIMITS.tCellRChg : LIMITS.tCellRDis) ? 'alarm' : (x >= LIMITS.tYHi || x <= LIMITS.tYLo) ? 'warn' : '';
+    case 't_term': return x >= LIMITS.tTermR ? 'alarm' : (x >= LIMITS.tYHi || x <= LIMITS.tYLo) ? 'warn' : '';
+    case 't_aout': return x >= LIMITS.tAirR ? 'alarm' : (x >= LIMITS.tYHi || x <= LIMITS.tYLo) ? 'warn' : '';
+    case 't_ain': return (x >= LIMITS.tYHi || x <= LIMITS.tYLo) ? 'warn' : '';
+    case 'soc': return (x < LIMITS.socYLo || x > LIMITS.socYHi) ? 'warn' : '';
+    default: return '';
+  }
+}
+// class and text for a live value
+function lv(kind, x, txt) {
+  if (hidden()) return { cls: 'stale', txt: '--' };
+  if (x == null) return { cls: stale() ? 'stale' : '', txt: 'N/A' };
+  if (stale()) return { cls: 'stale', txt };
+  return { cls: level(kind, x), txt };
+}
+
+// ---------- icons ----------
+const ICON = {
+  overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/></svg>',
+  cells: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="3.5" height="12"/><rect x="8.5" y="6" width="3.5" height="14"/><rect x="14" y="9" width="3.5" height="11"/><rect x="19.5" y="7" width="1.5" height="13"/></svg>',
+  graphs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18"/><path d="M4 16l5-6 4 4 7-9"/></svg>',
+  faults: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
+  system: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  unlock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>',
+};
+
+// ---------- frame ----------
+function renderStrip() {
+  const st = shownState();
+  const soc = S.live ? lv('soc', S.live.soc, `${Math.round(S.live.soc)} %`) : { cls: 'stale', txt: '--' };
+  const socCol = soc.cls === 'warn' ? 'var(--yellow)' : soc.cls === 'stale' ? 'var(--grey)' : 'var(--text)';
+  $('#strip').innerHTML = `<div class="badge" style="background:${STATE_COL[st]}">${st}</div>
+    <div class="socbig" style="color:${socCol}"><small>SoC</small>${soc.txt}</div>
+    <div class="upd"><div class="t" style="color:${stale() ? 'var(--grey)' : 'inherit'}">${hms(S.lastUpdate)}</div><div class="l">last BMS update</div></div>`;
+}
+function renderBanners() {
+  const out = [];
+  const crit = activeFaults().filter((f) => f.sev === 'Critical');
+  if (crit.length) {
+    const f = crit[0];
+    out.push(`<div class="banner b-red" data-act="tab:faults"><b>${f.code} ${f.name}</b><span>${f.desc}</span>${crit.length > 1 ? `<b>+${crit.length - 1} more</b>` : ''}</div>`);
+  }
+  if (S.coreLost) out.push('<div class="banner b-grey"><b>Monitor service restarting…</b><span>values from before the stop</span></div>');
+  else if (S.link === 'OFFLINE') out.push(`<div class="banner b-grey"><b>BMS communication lost</b><span>last update ${hms(S.lastUpdate)}</span></div>`);
+  if (S.link === 'WAIT_CONFIG' && !S.coreLost) out.push('<div class="banner b-blue"><b>Waiting for BMS configuration</b><span>values hidden until a CONFIG is accepted</span></div>');
+  $('#banners').innerHTML = out.join('');
+}
+function renderTabs() {
+  const f = activeFaults();
+  const cnt = f.length ? `<span class="count" style="background:${f.some((x) => x.sev === 'Critical') ? 'var(--red)' : f.some((x) => x.sev !== 'Warning') ? '#c97a2a' : 'var(--yellow)'};color:${f.every((x) => x.sev === 'Warning') ? '#111' : '#fff'}">${f.length}</span>` : '';
+  const tabs = [['overview', 'Overview', ICON.overview], ['cells', 'Cells', ICON.cells], ['graphs', 'Graphs', ICON.graphs],
+    ['faults', 'Faults', ICON.faults], ['system', 'System', ICON.system], ['admin', 'Admin', S.admin.open ? ICON.unlock : ICON.lock]];
+  $('#tabs').innerHTML = tabs.map(([k, l, i]) => `<div class="tab ${S.page === k ? 'on' : ''}" data-act="tab:${k}">${i}<div>${l}</div>${k === 'faults' ? cnt : ''}</div>`).join('');
+}
+
+// ---------- Overview ----------
+function gauge(val, label, sub, cls) {
+  const cx = 130, cy = 132, r = 104;
+  const P = (deg) => [cx + r * Math.sin(deg * Math.PI / 180), cy - r * Math.cos(deg * Math.PI / 180)];
+  const arc = (a0, a1) => { const [x0, y0] = P(a0), [x1, y1] = P(a1); return `M${x0} ${y0} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+  const col = cls === 'warn' ? 'var(--yellow)' : cls === 'alarm' ? 'var(--red)' : cls === 'stale' ? 'var(--grey)' : 'var(--blue)';
+  const v = val == null ? null : Math.max(0.5, Math.min(100, val));
+  return `<svg width="260" height="250" viewBox="0 0 260 250">
+    <path d="${arc(-135, 135)}" stroke="#333944" stroke-width="22" fill="none" stroke-linecap="round"/>
+    ${v == null ? '' : `<path d="${arc(-135, -135 + 270 * v / 100)}" stroke="${col}" stroke-width="22" fill="none" stroke-linecap="round"/>`}
+    <text x="130" y="${sub ? 138 : 150}" text-anchor="middle" font-size="${val == null ? 34 : 64}" font-weight="700" fill="${cls === 'stale' ? '#6e6e6e' : '#ebebeb'}">${val == null ? (sub ? 'N/A' : '--') : Math.round(val) + ' %'}</text>
+    ${sub ? `<text x="130" y="176" text-anchor="middle" font-size="22" fill="#a0a0a0">${sub}</text>` : ''}
+    <text x="130" y="236" text-anchor="middle" font-size="28" fill="#a0a0a0">${label}</text></svg>`;
+}
+function tile(label, o, extra = '') {
+  return `<div class="tile ${o.cls}"><div class="val" style="font-size:42px">${o.txt}</div><div class="lab">${label}${extra}</div></div>`;
+}
+function pageOverview() {
+  const v = S.live, st = stale(), hid = hidden();
+  const socO = lv('soc', v.soc, '');
+  const sohVal = S.sohOk ? 97 : null;
+  const temps = [['Cell', 't_cell', v.t_cell], ['Terminal', 't_term', v.t_term], ['Air out', 't_aout', v.t_aout]];
+  if (S.ntc4) temps.push(['Air in', 't_ain', v.t_ain]);
+  const valid = temps.filter((x) => x[2] != null);
+  const maxK = valid.length ? valid.reduce((a, b) => (b[2] > a[2] ? b : a))[1] : null;
+  const I = v.cur;
+  let ttxt;
+  if (hid) ttxt = '<span class="dim">Time to full / empty: --</span>';
+  else if (Math.abs(I) < 0.2) ttxt = '<span class="dim">Time to full / empty: hidden (|I| &lt; 0.2 A)</span>';
+  else {
+    const soh = (sohVal ?? 100) / 100;
+    const h = I > 0 ? (100 - v.soc) / 100 * CAP_AH * soh / Math.abs(I) : v.soc / 100 * CAP_AH * soh / Math.abs(I);
+    ttxt = `${I > 0 ? 'Time to full' : 'Time to empty'} <b style="font-size:40px;margin:0 12px">${hhmm(h)}</b><span class="dim small">hh:mm</span>`;
+  }
+  const fn = fan();
+  const fanCls = st ? 'stale' : '';
+  const af = activeFaults();
+  return `
+  <div class="row" style="height:270px;align-items:center;justify-content:space-around">
+    <div style="flex:none">${gauge(hid ? null : v.soc, 'SoC', '', socO.cls)}</div>
+    <div style="flex:none">${gauge(hid ? null : sohVal, 'SoH', S.sohOk ? '' : 'being measured', st || hid ? 'stale' : '')}</div>
+  </div>
+  <div class="row" style="margin-top:6px">
+    ${tile('Pack voltage', lv('', v.pack_v, fix(v.pack_v, 2) + ' V'))}
+    ${tile('Current', lv('', I, sgn(I, 2) + ' A'))}
+    ${tile('Power', lv('', v.pow, sgn(v.pow, 1) + ' W'))}
+  </div>
+  <div class="tile ${st ? 'stale' : ''}" style="margin-top:12px;font-size:30px;height:74px;display:flex;align-items:center">${ttxt}</div>
+  <div class="tile ${st || hid ? 'stale' : ''}" style="margin-top:12px">
+    <div class="lab" style="margin-bottom:6px">Today (since 00:00)</div>
+    <div class="row" style="font-size:30px;font-variant-numeric:tabular-nums">
+      <div>in <b>${hid ? '--' : fix(S.inAh, 2)}</b> Ah<br>in <b>${hid ? '--' : fix(S.inWh, 1)}</b> Wh</div>
+      <div>out <b>${hid ? '--' : fix(S.outAh, 2)}</b> Ah<br>out <b>${hid ? '--' : fix(S.outWh, 1)}</b> Wh</div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    ${temps.map(([n, k, x]) => { const o = lv(k, x, fix(x, 1) + ' °C'); return `<div class="tile ${o.cls}" style="padding:10px 12px"><div class="lab">${n}${k === maxK && !hid ? ' ▲' : ''}</div><div class="val" style="font-size:36px">${o.txt}</div></div>`; }).join('')}
+  </div>
+  <div class="tile ${fanCls}" style="margin-top:12px;font-size:28px;display:flex;justify-content:space-between;align-items:center;min-height:76px">
+    <span><span class="dim">Fans</span> <b>${fn.duty} %</b></span><span>${fn.rpm[0]} / ${fn.rpm[1]} rpm</span><span class="dim">${fn.reason}</span>
+  </div>
+  <div class="h">Active faults (${af.length})</div>
+  <div class="list">
+    ${af.length ? af.slice(0, 3).map((f) => `<div class="item fault-card ${f.sev} ${st ? 'stale' : ''}" data-act="tab:faults" style="display:flex;justify-content:space-between;align-items:center;font-size:28px">
+      <span><b>${f.code}</b> ${f.name}</span><span class="dim small">${hms(f.since)}</span></div>`).join('')
+      : '<div class="item dim" style="font-size:28px">No active faults</div>'}
+    ${af.length ? `<div class="btn" data-act="tab:faults" style="width:100%">All faults ›</div>` : ''}
+  </div>`;
+}
+
+// ---------- Cells ----------
+function pageCells() {
+  const v = S.live, hid = hidden();
+  const cg = v.cg;
+  const lo = Math.min(...cg), hi = Math.max(...cg);
+  const minI = cg.indexOf(lo), maxI = cg.indexOf(hi);
+  const y0 = Math.floor((lo - 0.05) * 100) / 100, y1 = Math.ceil((hi + 0.05) * 100) / 100;
+  const W = 688, H = 560, L = 100, B = 70, T = 40;
+  const Y = (x) => T + (H - T - B) * (1 - (x - y0) / (y1 - y0));
+  const bw = 110, gap = (W - L - 4 * bw) / 4;
+  const ticks = niceTicks(y0, y1, 5);
+  const lines = [[LIMITS.cellYHi, 'var(--yellow)'], [LIMITS.cellYLo, 'var(--yellow)'], [LIMITS.cellRHi, 'var(--red)'], [LIMITS.cellRLo, 'var(--red)']]
+    .filter(([x]) => x > y0 && x < y1);
+  const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    ${ticks.map((t) => `<line x1="${L}" x2="${W}" y1="${Y(t)}" y2="${Y(t)}" stroke="#2c313a"/><text x="${L - 10}" y="${Y(t) + 8}" text-anchor="end" font-size="22" fill="#a0a0a0">${t.toFixed(2)}</text>`).join('')}
+    ${lines.map(([x, c]) => `<line x1="${L}" x2="${W}" y1="${Y(x)}" y2="${Y(x)}" stroke="${c}" stroke-dasharray="8 6" stroke-width="2"/>`).join('')}
+    ${hid ? '' : cg.map((x, i) => {
+      const cx = L + gap / 2 + i * (bw + gap); const c = lv('cell', x, '').cls;
+      const col = c === 'stale' ? '#555' : c === 'warn' ? 'var(--yellow)' : c === 'alarm' ? 'var(--red)' : 'var(--blue)';
+      return `<rect x="${cx}" y="${Y(x)}" width="${bw}" height="${H - B - Y(x)}" fill="${col}" rx="6"/>
+        <text x="${cx + bw / 2}" y="${Y(x) - 12}" text-anchor="middle" font-size="22" fill="#ebebeb">${i === minI ? '▼ min' : i === maxI ? '▲ max' : ''}</text>`;
+    }).join('')}
+    ${[0, 1, 2, 3].map((i) => `<text x="${L + gap / 2 + i * (bw + gap) + bw / 2}" y="${H - 28}" text-anchor="middle" font-size="26" fill="#ebebeb">CG${i + 1}</text>`).join('')}
+    <text x="0" y="24" font-size="22" fill="#a0a0a0">V</text>
+  </svg>`;
+  const dv = (hi - lo) * 1000;
+  return `<div class="tile" style="padding:10px 0">${svg}</div>
+    <div class="dim small" style="margin:8px 4px">Axis zoomed to the values ± 50 mV; dashed lines = yellow / red levels when in view.</div>
+    <div class="tile" style="margin-top:10px;padding:4px 20px">
+      ${cg.map((x, i) => { const o = lv('cell', x, (x * 1000).toFixed(0) + ' mV'); return `<div class="kv ${o.cls === 'stale' ? 'stale' : ''}"><span>CG${i + 1}</span><span><span class="${o.cls}" style="padding:2px 10px;border-radius:8px">${o.txt}</span> ${!hid && i === minI ? '▼ min' : !hid && i === maxI ? '▲ max' : '<span style="display:inline-block;width:92px"></span>'}</span></div>`; }).join('')}
+      <div class="kv"><span>ΔV (max − min)</span><span><b>${hid ? '--' : dv.toFixed(0) + ' mV'}</b>${S.faults.E13 ? ' <span class="sev sev-Warning">E13</span>' : ''}</span></div>
+    </div>`;
+}
+
+// ---------- Graphs ----------
+const GROUPS = {
+  temps: { label: 'Temps', lines: [{ k: 't_cell', n: 'Cell', u: '°C', c: '#e8684a' }, { k: 't_term', n: 'Terminal', u: '°C', c: '#f2c43a' }, { k: 't_aout', n: 'Air out', u: '°C', c: '#4aa8e8' }, { k: 't_ain', n: 'Air in', u: '°C', c: '#7cc47c', ntc4: true }] },
+  soc: { label: 'SoC · SoH', fixed: [0, 100], lines: [{ k: 'soc', n: 'SoC', u: '%', c: '#4aa8e8' }, { k: 'soh', n: 'SoH (daily result)', u: '%', c: '#7cc47c', dots: true }] },
+  volt: { label: 'Voltage', lines: [{ k: 'pack_v', n: 'Pack', u: 'V', c: '#4aa8e8', d: 2 }] },
+  cp: { label: 'Current · Power', lines: [{ k: 'cur', n: 'Current', u: 'A', c: '#4aa8e8', d: 2 }, { k: 'pow', n: 'Power', u: 'W', c: '#e8684a', right: true }] },
+  cells: { label: 'Cells', lines: [1, 2, 3, 4].map((i) => ({ k: 'cg' + i, n: 'CG' + i, u: 'V', d: 3, c: ['#4aa8e8', '#e8684a', '#f2c43a', '#7cc47c'][i - 1] })) },
+  fans: { label: 'Fans', lines: [{ k: 'duty', n: 'Duty', u: '%', c: '#4aa8e8', d: 0 }, { k: 'rpm1', n: 'Fan 1', u: 'rpm', c: '#e8684a', right: true, d: 0 }, { k: 'rpm2', n: 'Fan 2', u: 'rpm', c: '#f2c43a', right: true, d: 0 }] },
+};
+const RANGES = {
+  '1h': { label: '1 h', ms: 3600e3, step: 10e3, agg: false, tier: 'ring buffer, 1 s data (drawn every 10 s here)' },
+  '24h': { label: '24 h', ms: 864e5, step: 600e3, agg: true, tier: 'agg_10min, min–max band + average' },
+  '7d': { label: '7 d', ms: 7 * 864e5, step: 600e3, agg: true, tier: 'agg_10min, min–max band + average' },
+  '30d': { label: '30 d', ms: 30 * 864e5, step: 600e3, agg: true, tier: 'agg_10min, min–max band + average' },
+  all: { label: 'All', ms: 120 * 864e5, step: 864e5, agg: true, tier: 'agg_daily since the start (proposal)' },
+};
+const KEYS = ['soc', 'pack_v', 'cur', 'pow', 't_cell', 't_term', 't_aout', 't_ain', 'cg1', 'cg2', 'cg3', 'cg4', 'duty', 'rpm1', 'rpm2'];
+const cache = {};
+function series(range) {
+  if (cache[range]) return cache[range];
+  const R = RANGES[range], now = Date.now();
+  const end = R.step >= 864e5 ? localFloor(now, 864e5) : Math.floor(now / R.step) * R.step;
+  const start = R.step >= 864e5 ? end - R.ms : end - R.ms;
+  const sub = R.agg ? (R.step >= 864e5 ? 48 : 6) : 1;
+  const pts = [];
+  for (let t = start; t < end; t += R.step) {
+    const v = {};
+    KEYS.forEach((k) => { v[k] = { min: Infinity, max: -Infinity, sum: 0 }; });
+    for (let j = 0; j < sub; j++) {
+      const m = model(t + (j + 0.5) * R.step / sub);
+      KEYS.forEach((k) => { const x = m[k]; const a = v[k]; a.min = Math.min(a.min, x); a.max = Math.max(a.max, x); a.sum += x; });
+    }
+    KEYS.forEach((k) => { v[k].avg = v[k].sum / sub; });
+    pts.push({ t, v });
+  }
+  const soh = [];
+  for (let d = localFloor(start, 864e5); d < end; d += 864e5) {
+    const t = d + 15 * 3600e3;
+    if (t >= start && t < end) soh.push({ t, x: sohAt(Math.floor((d - OFF) / 864e5)) });
+  }
+  return (cache[range] = { pts, soh, start, end });
+}
+function niceTicks(lo, hi, n) {
+  const span = hi - lo || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw)), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function timeTicks(t0, t1, range) {
+  let step, fmt;
+  if (range === '1h') { step = 600e3; fmt = hm; }
+  else if (range === '24h') { step = 4 * 3600e3; fmt = hm; }
+  else if (range === '7d') { step = 864e5; fmt = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short' }); }
+  else if (range === '30d') { step = 6 * 864e5; fmt = dm; }
+  else { step = 30 * 864e5; fmt = dm; }
+  const out = [];
+  for (let t = localFloor(t0, step) + step; t < t1; t += step) out.push([t, fmt(t)]);
+  return out;
+}
+function pageGraphs() {
+  const G = GROUPS[S.group], R = RANGES[S.range];
+  const lines = G.lines.filter((l) => !(l.ntc4 && !S.ntc4));
+  const data = series(S.range);
+  const pts = data.pts;
+  const W = 688, H = 600, T = 24, B = 56, L = 84, Rm = lines.some((l) => l.right) ? 92 : 20;
+  const X = (t) => L + (W - L - Rm) * (t - data.start) / (data.end - data.start);
+  const vis = lines.filter((l) => !S.hidden[l.k]);
+  function yr(side) {
+    if (G.fixed && side === 'L') return G.fixed;
+    let lo = Infinity, hi = -Infinity;
+    vis.filter((l) => !!l.right === (side === 'R') && !l.dots).forEach((l) => pts.forEach((p) => { lo = Math.min(lo, p.v[l.k].min); hi = Math.max(hi, p.v[l.k].max); }));
+    if (lo === Infinity) return [0, 1];
+    const pad = (hi - lo) * 0.08 || 1;
+    return [lo - pad, hi + pad];
+  }
+  const yL = yr('L'), yR = yr('R');
+  const Y = (x, side) => { const [a, b] = side === 'R' ? yR : yL; return T + (H - T - B) * (1 - (x - a) / (b - a)); };
+  const tl = niceTicks(yL[0], yL[1], 6), tr = lines.some((l) => l.right) ? niceTicks(yR[0], yR[1], 6) : [];
+  const uL = (lines.find((l) => !l.right) || {}).u, uR = (lines.find((l) => l.right) || {}).u;
+  let svg = `<svg id="plot" data-act="plot" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">`;
+  tl.forEach((t) => { svg += `<line x1="${L}" x2="${W - Rm}" y1="${Y(t, 'L')}" y2="${Y(t, 'L')}" stroke="#2c313a"/><text x="${L - 10}" y="${Y(t, 'L') + 8}" text-anchor="end" font-size="21" fill="#a0a0a0">${+t.toFixed(3)}</text>`; });
+  tr.forEach((t) => { svg += `<text x="${W - Rm + 10}" y="${Y(t, 'R') + 8}" font-size="21" fill="#a0a0a0">${+t.toFixed(1)}</text>`; });
+  svg += `<text x="4" y="20" font-size="20" fill="#a0a0a0">${uL || ''}</text>${uR ? `<text x="${W - 4}" y="20" text-anchor="end" font-size="20" fill="#a0a0a0">${uR}</text>` : ''}`;
+  timeTicks(data.start, data.end, S.range).forEach(([t, s]) => { svg += `<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H - B}" stroke="#22262e"/><text x="${X(t)}" y="${H - B + 30}" text-anchor="middle" font-size="21" fill="#a0a0a0">${s}</text>`; });
+  vis.forEach((l) => {
+    const side = l.right ? 'R' : 'L';
+    if (l.dots) {
+      data.soh.forEach((s) => { svg += `<circle cx="${X(s.t)}" cy="${Y(s.x, side)}" r="6" fill="${l.c}"/>`; });
+      return;
+    }
+    if (R.agg) {
+      const up = pts.map((p) => `${X(p.t).toFixed(1)},${Y(p.v[l.k].max, side).toFixed(1)}`);
+      const dn = pts.slice().reverse().map((p) => `${X(p.t).toFixed(1)},${Y(p.v[l.k].min, side).toFixed(1)}`);
+      svg += `<polygon points="${up.concat(dn).join(' ')}" fill="${l.c}" opacity=".22"/>`;
+    }
+    svg += `<polyline points="${pts.map((p) => `${X(p.t).toFixed(1)},${Y(p.v[l.k].avg, side).toFixed(1)}`).join(' ')}" fill="none" stroke="${l.c}" stroke-width="3"/>`;
+  });
+  let readout = '<span class="dim">Tap the graph for the exact time and value.</span>';
+  if (S.tap != null && pts[S.tap]) {
+    const p = pts[S.tap], x = X(p.t);
+    svg += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - B}" stroke="#fff" stroke-width="2"/>`;
+    vis.filter((l) => !l.dots).forEach((l) => { svg += `<circle cx="${x}" cy="${Y(p.v[l.k].avg, l.right ? 'R' : 'L')}" r="8" fill="${l.c}" stroke="#fff" stroke-width="2"/>`; });
+    const when = !R.agg ? `${dayLab(p.t)} ${hms(p.t)}` : R.step >= 864e5 ? `${dayLab(p.t)} (day from 00:00)` : `${dayLab(p.t)} ${hm(p.t)}–${hm(p.t + R.step)}`;
+    readout = `<b>${when}</b><br>` + vis.map((l) => {
+      if (l.dots) { const s = data.soh.filter((q) => q.t <= p.t + R.step).pop(); return s ? `<span style="color:${l.c}">■</span> ${l.n} ${s.x.toFixed(0)} %` : ''; }
+      const a = p.v[l.k], d = l.d ?? 1;
+      return `<span style="color:${l.c}">■</span> ${l.n} <b>${a.avg.toFixed(d)}</b> ${l.u}${R.agg ? ` <span class="dim">(min ${a.min.toFixed(d)} · max ${a.max.toFixed(d)})</span>` : ''}`;
+    }).filter(Boolean).join('<br>');
+  }
+  svg += '</svg>';
+  const legend = lines.map((l) => {
+    const off = S.hidden[l.k];
+    let stats = '';
+    if (l.dots) { const last = data.soh[data.soh.length - 1]; stats = last ? `latest ${last.x.toFixed(0)} % · ${data.soh.length} results` : 'no result in this range'; }
+    else {
+      const d = l.d ?? 1;
+      const mn = Math.min(...pts.map((p) => p.v[l.k].min)), mx = Math.max(...pts.map((p) => p.v[l.k].max)), av = pts.reduce((s, p) => s + p.v[l.k].avg, 0) / pts.length;
+      stats = `min ${mn.toFixed(d)} · avg ${av.toFixed(d)} · max ${mx.toFixed(d)} ${l.u}`;
+    }
+    return `<div class="kv" data-act="hide:${l.k}" style="cursor:pointer;opacity:${off ? 0.4 : 1}"><span><span style="color:${l.c}">■</span> ${l.n}</span><span class="small">${off ? 'hidden – tap to show' : stats}</span></div>`;
+  }).join('');
+  return `
+    <div style="white-space:nowrap;overflow-x:auto;scrollbar-width:none">${Object.entries(GROUPS).map(([k, g]) => `<span class="chip ${S.group === k ? 'on' : ''}" data-act="group:${k}">${g.label}</span>`).join('')}</div>
+    <div class="row" style="gap:10px;margin:4px 0 6px">${Object.entries(RANGES).map(([k, r]) => `<div class="btn ${S.range === k ? 'primary' : ''}" data-act="range:${k}" style="min-height:96px;padding:0">${r.label}</div>`).join('')}</div>
+    <div class="dim small" style="margin:0 4px 8px">${R.tier} · ${pts.length} points</div>
+    <div class="tile" style="padding:6px 0">${svg}</div>
+    <div class="tile" style="margin-top:10px;font-size:26px;line-height:1.5;min-height:96px">${readout}</div>
+    <div class="tile" style="margin-top:10px;padding:2px 18px">${legend}</div>
+    ${S.group === 'soc' && !S.sohOk ? '<div class="dim small" style="margin:10px 4px">SoH: "being measured" until a baseline exists (DD-65).</div>' : ''}`;
+}
+
+// ---------- Faults ----------
+const H_ = 3600e3, D_ = 864e5;
+const LOG = [
+  { t: -2 * H_, code: 'E13', val: 'ΔV 58 mV', cleared: -1.9 * H_ },
+  { t: -26 * H_, code: 'E17', val: 'Air out 50.6 °C', cleared: -25.5 * H_ },
+  { t: -3 * D_, code: 'E04', val: 'Current −5.62 A', cleared: -3 * D_ + 0.2 * H_, note: 'after fault reset' },
+  { t: -5 * D_, code: 'E08', val: '–', cleared: -5 * D_ + 0.1 * H_ },
+  { t: -9 * D_, code: 'E09', val: '– (NTC2 invalid)', cleared: -9 * D_ + 2 * H_ },
+  { t: -12 * D_, code: 'E18', val: 'Cell 50.3 °C', cleared: -12 * D_ + 0.4 * H_ },
+  { t: -16 * D_, code: 'E12', val: 'Fan 2 0 rpm', cleared: -15 * D_, note: 'Re-enable fan' },
+  { t: -21 * D_, code: 'E11', val: '–', cleared: -21 * D_ + 0.05 * H_ },
+  { t: -27 * D_, code: 'E01', val: 'CG3 3.662 V', cleared: -27 * D_ + 0.3 * H_ },
+  { t: -44 * D_, code: 'E05', val: 'Cell 55.4 °C', cleared: -44 * D_ + 1 * H_ },
+  { t: -61 * D_, code: 'E16', val: 'Terminal 71.2 °C', cleared: -61 * D_ + 3 * H_ },
+];
+const EVENTS = [
+  [-0.4 * H_, 'ADMIN_LOGIN', 'touchscreen'],
+  [-2 * H_, 'STATE_CHANGE', 'MCU IDLE → CHARGING'],
+  [-6 * H_, 'FRAMES_LOST', '3 frames (seq 118 → 122)'],
+  [-1 * D_, 'BACKUP_FAILED', 'no USB stick; SD card used'],
+  [-3 * D_, 'FAULT_RESET', 'E04, request 17: accepted'],
+  [-3.1 * D_, 'STARTUP', 'LOG_GAP: clean, 2 min'],
+  [-3.11 * D_, 'SHUTDOWN', 'Pi shutdown from Admin'],
+  [-8 * D_, 'FW_CHANGE', 'firmware 1.2.0 → 1.3.0'],
+  [-8 * D_ + 60e3, 'CONFIG_ACCEPTED', 'boot 42, revision 3'],
+  [-8 * D_ + 30e3, 'STATE_CHANGE', 'link OFFLINE → WAIT_CONFIG → ONLINE'],
+  [-14 * D_, 'PIN_LOCK', '5 wrong PINs, locked 5 min'],
+  [-15 * D_, 'FAN_REENABLED', 'fan 2'],
+];
+function pageFaults() {
+  if (S.detail != null) return faultDetail(S.detail);
+  const af = activeFaults();
+  const tabs = `<div class="row" style="gap:10px;margin-bottom:12px">${[['active', `Active ${af.length}`], ['log', 'Fault log'], ['events', 'Event log']]
+    .map(([k, l]) => `<div class="btn ${S.ftab === k ? 'primary' : ''}" data-act="ftab:${k}" style="min-height:96px;padding:0">${l}</div>`).join('')}</div>`;
+  if (S.ftab === 'active') {
+    return tabs + (af.length ? af.map((f) => `<div class="item tile fault-card ${f.sev} ${stale() ? 'stale' : ''}" style="margin-bottom:12px;font-size:28px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:34px">${f.code} ${f.name}</b><span class="sev sev-${f.sev}">${SEV_LABEL[f.sev]}</span></div>
+      <div style="margin:8px 0">${f.desc}</div><div class="dim small">since ${dayLab(f.since)} ${hms(f.since)}${stale() ? ' · last known (link down)' : ''}</div></div>`).join('')
+      : '<div class="tile dim" style="font-size:30px;padding:30px">No active faults.</div>');
+  }
+  if (S.ftab === 'log') {
+    const now = Date.now();
+    let rows = LOG.map((r, i) => ({ ...r, i, abs: now + r.t, name: TABLE_A[r.code][0], sev: TABLE_A[r.code][1] }));
+    rows = rows.concat(af.map((f) => ({ i: 'a' + f.code, code: f.code, name: f.name, sev: f.sev, abs: f.since, val: 'see detail', cleared: null })));
+    const lim = { today: now - (now - OFF) % D_, '7d': now - 7 * D_, '30d': now - 30 * D_, all: 0 }[S.dateF];
+    rows = rows.filter((r) => r.abs >= lim && (S.sevF === 'All' || r.sev === S.sevF || (S.sevF === 'Protection' && r.sev === 'Latched')));
+    rows.sort(S.sortF === 'time' ? (a, b) => b.abs - a.abs : S.sortF === 'code' ? (a, b) => a.code.localeCompare(b.code) : (a, b) => SEV_RANK[a.sev] - SEV_RANK[b.sev] || b.abs - a.abs);
+    const chip = (grp, k, l) => `<span class="chip ${S[grp] === k ? 'on' : ''}" data-act="${grp}:${k}" style="height:64px">${l}</span>`;
+    return tabs + `<div style="margin-bottom:4px">${['All', 'Critical', 'Protection', 'Warning'].map((k) => chip('sevF', k, k)).join('')}</div>
+      <div style="margin-bottom:4px">${[['today', 'Today'], ['7d', '7 d'], ['30d', '30 d'], ['all', 'All']].map(([k, l]) => chip('dateF', k, l)).join('')}
+      <span class="dim small" style="margin:0 8px">Sort</span>${[['time', 'Time'], ['code', 'Code'], ['sev', 'Severity']].map(([k, l]) => chip('sortF', k, l)).join('')}</div>
+      <div class="list">${rows.length ? rows.map((r) => `<div class="item fault-card ${r.sev}" data-act="detail:${r.i}" style="cursor:pointer">
+        <div style="display:flex;justify-content:space-between;font-size:28px"><span><span class="dim">${dm(r.abs)} ${hm(r.abs)}</span> <b>${r.code}</b> ${r.name}</span><span class="sev sev-${r.sev}">${r.sev === 'Latched' ? 'Latched' : r.sev}</span></div>
+        <div class="dim small" style="margin-top:6px">at report: ${r.val} · cleared: ${r.cleared == null ? '<b style="color:var(--yellow)">active</b>' : `${dm(now + r.cleared)} ${hm(now + r.cleared)}`}${r.note ? ` (${r.note})` : ''}</div></div>`).join('')
+        : '<div class="item dim">Nothing in this filter.</div>'}</div>`;
+  }
+  const types = ['All', 'STARTUP', 'SHUTDOWN', 'STATE_CHANGE', 'FAULT_RESET', 'FW_CHANGE', 'ADMIN_LOGIN'];
+  const now = Date.now();
+  const ev = EVENTS.filter((e) => S.evF === 'All' || e[1] === S.evF).sort((a, b) => b[0] - a[0]);
+  return tabs + `<div style="white-space:nowrap;overflow-x:auto;scrollbar-width:none">${types.map((k) => `<span class="chip ${S.evF === k ? 'on' : ''}" data-act="evF:${k}" style="height:64px">${k}</span>`).join('')}</div>
+    <div class="list">${ev.map(([t, k, d]) => `<div class="item"><div style="display:flex;justify-content:space-between;font-size:28px"><b>${k}</b><span class="dim small">${dm(now + t)} ${hms(now + t)}</span></div><div class="dim small" style="margin-top:6px">${d}</div></div>`).join('')}</div>`;
+}
+function faultDetail(i) {
+  const now = Date.now();
+  let r;
+  if (String(i).startsWith('a')) { const c = String(i).slice(1); r = { code: c, abs: S.faults[c] ?? now, val: 'see values', cleared: null }; }
+  else { const x = LOG[i]; r = { ...x, abs: now + x.t }; }
+  const [name, sev, desc] = TABLE_A[r.code];
+  const m = model(r.abs);
+  const snap = sev !== 'Warning';
+  // ±60 s snapshot of the trigger signal
+  const W = 688, H = 280, L = 70, T = 16, B = 44;
+  const base = m.t_cell, pts = [];
+  for (let s = -60; s <= 60; s++) pts.push([s, base + (s >= 0 ? 2.4 * (1 - Math.exp(-s / 15)) : 0) + noise(r.abs + s * 1000, 3) * 0.2]);
+  const lo = Math.min(...pts.map((p) => p[1])) - 0.5, hi = Math.max(...pts.map((p) => p[1])) + 0.5;
+  const X = (s) => L + (W - L - 16) * (s + 60) / 120, Y = (x) => T + (H - T - B) * (1 - (x - lo) / (hi - lo));
+  const g = `<svg width="${W}" height="${H}">${niceTicks(lo, hi, 4).map((t) => `<line x1="${L}" x2="${W - 16}" y1="${Y(t)}" y2="${Y(t)}" stroke="#2c313a"/><text x="${L - 8}" y="${Y(t) + 7}" text-anchor="end" font-size="20" fill="#a0a0a0">${t.toFixed(1)}</text>`).join('')}
+    ${[-60, -30, 0, 30, 60].map((s) => `<text x="${X(s)}" y="${H - 12}" text-anchor="middle" font-size="20" fill="#a0a0a0">${s > 0 ? '+' : ''}${s} s</text>`).join('')}
+    <line x1="${X(0)}" x2="${X(0)}" y1="${T}" y2="${H - B}" stroke="var(--red)" stroke-width="2" stroke-dasharray="6 5"/>
+    <polyline points="${pts.map(([s, x]) => `${X(s)},${Y(x)}`).join(' ')}" fill="none" stroke="#e8684a" stroke-width="3"/></svg>`;
+  const vals = [['Pack', fix(m.pack_v, 2) + ' V'], ['Current', sgn(m.cur, 2) + ' A'], ['SoC', fix(m.soc, 1) + ' %'], ['Cell temp', fix(m.t_cell, 1) + ' °C'],
+    ['Terminal', fix(m.t_term, 1) + ' °C'], ['Air out', fix(m.t_aout, 1) + ' °C'], ['CG1–CG4', [1, 2, 3, 4].map((k) => (m['cg' + k] * 1000).toFixed(0)).join(' / ') + ' mV'], ['Fans', fix(m.duty, 0) + ' %']];
+  return `<div class="btn" data-act="back" style="min-height:88px;margin-bottom:12px">‹ Back to fault log</div>
+    <div class="tile fault-card ${sev}" style="font-size:28px"><div style="display:flex;justify-content:space-between"><b style="font-size:36px">${r.code} ${name}</b><span class="sev sev-${sev}">${SEV_LABEL[sev]}</span></div>
+    <div style="margin:8px 0">${desc}</div>
+    <div class="dim small">raised ${dayLab(r.abs)} ${hms(r.abs)} · cleared ${r.cleared == null ? 'active' : `${dayLab(now + r.cleared)} ${hms(now + r.cleared)}`}</div></div>
+    <div class="h">Values at report (raising frame)</div>
+    <div class="tile" style="padding:2px 18px">${vals.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+    <div class="h">Snapshot ±60 s ${snap ? '(cell temperature)' : ''}</div>
+    ${snap ? `<div class="tile" style="padding:6px 0">${g}</div><div class="dim small" style="margin:8px 4px">Laptop: "Export snapshot (CSV)" here.</div>`
+      : '<div class="tile dim small">Warnings get no snapshot (DD-21).</div>'}`;
+}
+
+// ---------- System ----------
+function pageSystem() {
+  const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+  const sec = (t, rows) => `<div class="h">${t}</div><div class="tile" style="padding:2px 18px">${rows.join('')}</div>`;
+  return sec('Versions', [kv('Firmware', '1.3.0 (from CONFIG)'), kv('Pi app', 'bess-core 0.1.0'), kv('Protocol', '0x03'), kv('CONFIG identity', 'boot 42 · revision 3')])
+    + sec('Battery', [kv('Configuration', '4S3P LiFePO4'), kv('CAP_AH', '9.60 Ah'), kv('Measured capacity', S.sohOk ? '9.31 Ah (SoH 97 %)' : 'being measured'),
+      kv('Cell trips', 'over 3.65 V · under 2.50 V'), kv('Current trips', 'charge 8.8 A · discharge 5.5 A'), kv('Temperature trips', 'cell 50 / 55 °C · terminal 70 °C · air 50 °C'),
+      kv('Fan curves', 'battery on 30 / off 27 °C · air 35 / 32 °C')])
+    + sec('Usage', [kv('Equivalent full cycles', '112.4'), kv('Charged (total)', '1083.21 Ah · 13 921.4 Wh'), kv('Discharged (total)', '1071.90 Ah · 13 404.0 Wh'), kv('Logging since', '2 Aug 2026')])
+    + sec('Pi', [kv('Uptime', '3 d 04:12'), kv('Clock', 'NTP synced · RTC OK'), kv('IP address', 'eth0 192.168.10.2')])
+    + sec('Data', [kv('Database', '23.4 MB of 150 MB'), kv('1 s data', 'last hour (RAM)'), kv('10-min data', '30 days'), kv('Daily data', 'since 2 Aug 2026'),
+      kv('Last backup', 'today 00:00:41 · USB · OK · 7 kept'), `<div class="kv"><span>Download database</span><span class="dim">laptop only (S10.12)</span></div>`])
+    + sec('Link', [kv('Frames lost', '3'), kv('CRC errors', '1'), kv('Framing / length errors', '0'), kv('Counting since', 'core start, 3 d ago')]);
+}
+
+// ---------- Admin ----------
+function keypad(title, entered, note, lockMs) {
+  const locked = lockMs > 0;
+  return `<div style="text-align:center;margin-top:${S.modal ? 0 : 40}px">
+    <div style="font-size:36px;font-weight:700">${title}</div>
+    <div class="dots">${[0, 1, 2, 3, 4, 5].map((i) => `<i class="${i < entered.length ? 'f' : ''}"></i>`).join('')}</div>
+    ${locked ? `<div style="margin-top:60px;font-size:34px;color:var(--red)">Locked after 5 wrong PINs</div><div style="font-size:72px;font-weight:700;margin-top:14px">${mmss(lockMs)}</div>`
+      : `<div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'].map((k) => `<div class="key" data-act="key:${k}" style="${k === '✓' ? 'background:var(--blue)' : ''}">${k}</div>`).join('')}</div>`}
+    <div class="dim" style="margin-top:22px;font-size:28px;min-height:40px">${note || ''}</div></div>`;
+}
+function pageAdmin() {
+  const A = S.admin, now = Date.now();
+  if (!A.open) {
+    const note = A.tries < 5 ? `Wrong PIN · ${A.tries} of 5 tries left` : '4–6 digits';
+    return keypad('Admin – enter PIN', A.entered, note, A.lockUntil - now);
+  }
+  const left = 120e3 - (now - S.lastTouch);
+  const head = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+    <div><div style="font-size:38px;font-weight:700">Admin${S.adminSub ? ' › Service' : ''}</div><div class="dim small">locks in ${mmss(left)} without a touch</div></div>
+    <div class="btn" data-act="lock" style="min-height:96px">${ICON.lock.replace('<svg', '<svg width="36" height="36" style="margin-right:10px"')} Lock</div></div>`;
+  if (S.adminSub === 'service') return head + pageService();
+  const latched = activeFaults().some((f) => f.sev === 'Latched');
+  const act = (k, l, en, why, cls = '') => `<div style="display:flex;align-items:center;gap:16px;margin-bottom:12px">
+    <div class="btn ${cls} ${en ? '' : 'off'}" data-act="${en ? 'do:' + k : ''}" style="width:330px;flex:none">${l}</div><div class="dim small">${why}</div></div>`;
+  return head + `<div class="h">Actions</div>
+    ${act('reset', 'Fault reset', latched, latched ? 'E04 latched – asks the MCU to reset' : 'no latched fault active')}
+    ${act('fan', 'Re-enable fan 2', !!S.faults.E12, S.faults.E12 ? 'fan 2 switched off for E12' : 'both fans running')}
+    ${act('soh', 'Reset SoH baseline', true, 'after a battery replacement')}
+    ${act('shutdown', 'Shut down Pi', true, 'BMS keeps running; fans 100 %', 'danger')}
+    <div class="h">PIN</div>
+    ${act('pin', 'Change PIN', true, `${5 - A.tries} wrong tries since the last login`)}
+    <div class="h">Data and backup</div>
+    ${act('backup', 'Back up now to USB', true, 'last: today 00:00:41 · OK')}
+    ${act('export', 'Export CSV to USB', true, 'range, resolution, Excel format')}
+    <div class="kv" style="margin-top:4px"><span>Database</span><span>23.4 MB of 150 MB · 38 snapshots</span></div>
+    <div class="h">Service</div>
+    <div class="btn" data-act="service" style="width:100%;justify-content:space-between">Link, CONFIG, fans, clock, network, screen <span>›</span></div>`;
+}
+function pageService() {
+  const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+  const sec = (t, rows) => `<div class="h">${t}</div><div class="tile" style="padding:2px 18px">${rows.join('')}</div>`;
+  const fn = fan();
+  const hex = Array.from({ length: 190 }, (_, i) => ((i * 37 + 11) & 255).toString(16).padStart(2, '0')).join(' ');
+  return `<div class="btn" data-act="service-back" style="min-height:88px;margin-bottom:8px">‹ Back to Admin</div>`
+    + sec('Link', [kv('State', S.link), kv('Outages since start', '2'), kv('Frames received', '281 904'), kv('CRC / framing / length errors', '1 / 0 / 0'), kv('Resyncs', '1'), kv('Frames lost', '3')])
+    + sec('CONFIG (installed)', [kv('Identity', 'boot 42 · revision 3'), kv('Schema', '1'), kv('Telemetry period', '1000 ms'), kv('Heartbeat', '1000 ms'), kv('Last rejected', 'none'),
+      `<div style="font-family:Consolas,monospace;font-size:19px;color:#9aa;padding:12px 0;word-break:break-all;line-height:1.45">${hex}</div>`])
+    + sec('Fans', [kv('Commanded duty', `${fn.duty} %`), kv('Control reason', fn.reason), kv('Fan 1', `${fn.rpm[0]} rpm · expected ${Math.round(fn.duty * 28)} · OK`),
+      kv('Fan 2', S.faults.E12 ? '0 rpm · switched off (E12)' : `${fn.rpm[1]} rpm · expected ${Math.round(fn.duty * 28)} · OK`)])
+    + sec('Clock', [kv('System time', `${dayLab(Date.now())} ${hms(Date.now())}`), kv('NTP', 'synced 4 min ago'), kv('RTC', 'DS3231 · OK'), kv('Clock valid since', 'boot + 12 s')])
+    + sec('Network', [kv('eth0', '192.168.10.2'), kv('wlan0', 'off')])
+    + `<div class="h">Screen</div><div class="tile" style="padding:20px"><div style="display:flex;justify-content:space-between;font-size:28px"><span class="dim">Brightness</span><b>${S.brightness} %</b></div>
+      <div class="row" style="margin-top:12px">${[40, 60, 80, 100].map((b) => `<div class="btn ${S.brightness === b ? 'primary' : ''}" data-act="bright:${b}">${b} %</div>`).join('')}</div></div>`;
+}
+
+// ---------- modal flows ----------
+function showModal(m) { S.modal = m; renderModal(); }
+function renderModal() {
+  const el = $('#modal');
+  if (!S.modal) { el.className = ''; el.innerHTML = ''; return; }
+  el.className = 'on';
+  const m = S.modal;
+  if (m.pin) { el.innerHTML = `<div class="dialog">${keypad(m.title, S.pinFlow.entered, m.note || '', 0)}<div class="btns"><div class="btn" data-act="m:cancel">Cancel</div></div></div>`; return; }
+  el.innerHTML = `<div class="dialog"><h2>${m.title}</h2>${m.body}<div class="btns">${m.btns.map(([l, a, c]) => `<div class="btn ${c || ''}" data-act="${a}">${l}</div>`).join('')}</div></div>`;
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.className = 'on'; clearTimeout(toast.h); toast.h = setTimeout(() => { t.className = ''; }, 3500); }
+const CONFIRM = {
+  reset: ['Fault reset', '<p>Send FAULT_RESET to the MCU for the latched fault E04?</p><p class="dim">The MCU checks it; the fault list shows the result within a second.</p>', 'Send reset', 'primary'],
+  fan: ['Re-enable fan 2', '<p>Fan 2 was switched off after E12. Run it again and watch its speed?</p><p class="dim">If it is still dead, E12 comes back and it is switched off again.</p>', 'Re-enable', 'primary'],
+  soh: ['Reset SoH baseline', '<p>Only after a battery replacement. SoH shows “being measured” until new charges give a baseline.</p><p class="dim">The SoH history is kept.</p>', 'Reset baseline', 'danger'],
+  shutdown: ['Shut down Pi', '<p>The monitor stops cleanly and the Pi switches off. The BMS keeps running.</p><p><b>The fans run at 100 % until the Pi is started again.</b></p>', 'Shut down', 'danger'],
+  backup: ['Back up now', '<p>Copy the database to the USB stick (online backup, the newest 7 are kept)?</p>', 'Back up', 'primary'],
+};
+function doAction(k) {
+  if (k === 'pin') { S.pinFlow = { step: 0, entered: '', first: '' }; showModal({ pin: true, title: 'Current PIN' }); return; }
+  if (k === 'export') {
+    showModal({ title: 'Export CSV to USB', body: `<p class="dim small">Range</p><div>${['24 h', '7 d', '30 d', 'All'].map((x, i) => `<span class="chip ${i === 1 ? 'on' : ''}">${x}</span>`).join('')}</div>
+      <p class="dim small">Resolution</p><div><span class="chip on">Auto (tier)</span><span class="chip">10-min</span><span class="chip">Daily</span></div>
+      <p class="dim small">Excel format</p><div><span class="chip on">English , .</span><span class="chip">Dutch ; ,</span></div>`, btns: [['Cancel', 'm:cancel'], ['Export', 'm:ok:export', 'primary']] });
+    return;
+  }
+  const [t, b, l, c] = CONFIRM[k];
+  showModal({ title: t, body: b, btns: [['Cancel', 'm:cancel'], [l, 'm:ok:' + k, c]] });
+}
+function confirmAction(k) {
+  S.modal = null; renderModal();
+  if (k === 'reset') { delete S.faults.E04; syncBoxes(); toast('FAULT_RESET sent · RESET_ACK: accepted · E04 cleared'); }
+  if (k === 'fan') { delete S.faults.E12; syncBoxes(); toast('Fan 2 re-enabled (FAN_REENABLED logged)'); }
+  if (k === 'soh') { S.sohOk = false; $('#sohOk').checked = false; toast('SoH baseline reset (SOH_BASELINE_RESET logged)'); }
+  if (k === 'backup') toast('Backup written: bess-2026-11-30.db on USB · OK');
+  if (k === 'export') toast('bess-10min-7d.csv written to USB (English format)');
+  if (k === 'shutdown') { S.off = true; S.admin.open = false; $('#off').className = 'on'; $('#off').innerHTML = '<div>Pi is off.<br>The BMS keeps running; fans at 100 %.<br><br><span class="btn" data-act="poweron" style="color:#aaa">Demo: power on</span></div>'; }
+  render();
+}
+function pinKey(k) {
+  const F = S.pinFlow;
+  if (k === '⌫') F.entered = F.entered.slice(0, -1);
+  else if (k === '✓') {
+    if (F.entered.length < 4) { S.modal.note = '4–6 digits'; }
+    else if (F.step === 0) {
+      if (F.entered !== S.admin.pin) { S.modal.note = 'Wrong PIN'; F.entered = ''; }
+      else { F.step = 1; F.entered = ''; S.modal = { pin: true, title: 'New PIN' }; }
+    } else if (F.step === 1) { F.first = F.entered; F.step = 2; F.entered = ''; S.modal = { pin: true, title: 'New PIN again' }; }
+    else if (F.entered !== F.first) { F.step = 1; F.entered = ''; S.modal = { pin: true, title: 'New PIN', note: 'The two PINs differ – try again' }; }
+    else { S.admin.pin = F.entered; S.pinFlow = null; S.modal = null; renderModal(); toast('PIN changed (PIN_CHANGED logged). Demo PIN is now ' + S.admin.pin); return; }
+  } else if (F.entered.length < 6) F.entered += k;
+  renderModal();
+}
+function loginKey(k) {
+  const A = S.admin;
+  if (A.lockUntil > Date.now()) return;
+  if (k === '⌫') A.entered = A.entered.slice(0, -1);
+  else if (k === '✓') {
+    if (A.entered.length < 4) return;
+    if (A.entered === A.pin) { A.open = true; A.tries = 5; S.adminSub = null; toast('Admin open (ADMIN_LOGIN logged)'); }
+    else { A.tries -= 1; if (A.tries <= 0) { A.lockUntil = Date.now() + 5 * 60e3; A.tries = 5; toast('PIN locked for 5 min (PIN_LOCK logged)'); } }
+    A.entered = '';
+  } else if (A.entered.length < 6) A.entered += k;
+  renderContent();
+  renderTabs();
+}
+
+// ---------- render ----------
+const PAGES = { overview: pageOverview, cells: pageCells, graphs: pageGraphs, faults: pageFaults, system: pageSystem, admin: pageAdmin };
+function renderContent(keepScroll = true) {
+  const c = $('#content'), top = c.scrollTop;
+  c.innerHTML = PAGES[S.page]();
+  if (keepScroll) c.scrollTop = top;
+}
+function render() { renderStrip(); renderBanners(); renderTabs(); renderContent(); }
+function go(page) {
+  if (S.page === 'admin' && page !== 'admin' && S.admin.open) { S.admin.open = false; toast('Admin locked (left the page)'); }
+  S.page = page; S.detail = null; S.tap = null; S.adminSub = null;
+  renderTabs(); renderContent(false); $('#content').scrollTop = 0;
+}
+
+// ---------- events ----------
+$('#screen').addEventListener('pointerdown', () => { S.lastTouch = Date.now(); });
+$('#screen').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const [a, b, c] = el.dataset.act.split(':');
+  switch (a) {
+    case 'tab': go(b); break;
+    case 'home': go('overview'); break;
+    case 'ftab': S.ftab = b; S.detail = null; renderContent(false); break;
+    case 'sevF': case 'dateF': case 'sortF': case 'evF': S[a] = b; renderContent(); break;
+    case 'detail': S.detail = b; renderContent(false); $('#content').scrollTop = 0; break;
+    case 'back': S.detail = null; renderContent(false); break;
+    case 'group': S.group = b; S.tap = null; renderContent(); break;
+    case 'range': S.range = b; S.tap = null; renderContent(); break;
+    case 'hide': S.hidden[b] = !S.hidden[b]; renderContent(); break;
+    case 'plot': {
+      const r = el.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width * 688;
+      const d = series(S.range); const L = 84, Rm = GROUPS[S.group].lines.some((l) => l.right) ? 92 : 20;
+      if (x < L || x > 688 - Rm) { S.tap = null; }
+      else {
+        const t = d.start + (x - L) / (688 - L - Rm) * (d.end - d.start);
+        const i = Math.max(0, Math.min(d.pts.length - 1, Math.round((t - d.start) / RANGES[S.range].step)));
+        S.tap = S.tap === i ? null : i;
+      }
+      renderContent(); break;
+    }
+    case 'key': if (S.modal && S.modal.pin) pinKey(b); else loginKey(b); break;
+    case 'lock': S.admin.open = false; S.adminSub = null; renderTabs(); renderContent(false); toast('Admin locked'); break;
+    case 'do': doAction(b); break;
+    case 'm': if (b === 'cancel') { S.modal = null; S.pinFlow = null; renderModal(); } else confirmAction(c); break;
+    case 'service': S.adminSub = 'service'; renderContent(false); $('#content').scrollTop = 0; break;
+    case 'service-back': S.adminSub = null; renderContent(false); break;
+    case 'bright': S.brightness = +b; $('#screen').style.filter = `brightness(${0.35 + 0.65 * S.brightness / 100})`; renderContent(); break;
+    case 'poweron': S.off = false; $('#off').className = ''; go('overview'); toast('Pi started · STARTUP logged'); break;
+    default: break;
+  }
+});
+
+// ---------- demo panel ----------
+$('#faultBoxes').innerHTML = DEMO_FAULTS.map(([c, l]) => `<label><input type="checkbox" data-fault="${c}"> ${c} – ${l}</label>`).join('');
+function syncBoxes() { document.querySelectorAll('[data-fault]').forEach((b) => { b.checked = !!S.faults[b.dataset.fault]; }); }
+document.querySelectorAll('[data-fault]').forEach((b) => b.addEventListener('change', () => {
+  if (b.checked) S.faults[b.dataset.fault] = Date.now(); else delete S.faults[b.dataset.fault];
+  if (S.link === 'ONLINE' && !S.coreLost) tickLive();
+  render();
+}));
+document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => { S.mode = r.value; tickLive(); render(); }));
+document.querySelectorAll('input[name=link]').forEach((r) => r.addEventListener('change', () => { S.link = r.value; tickLive(); render(); }));
+[['coreLost', 'coreLost'], ['hot', 'hot'], ['lowSoc', 'lowSoc'], ['ntc4', 'ntc4'], ['sohOk', 'sohOk']].forEach(([id, k]) =>
+  $('#' + id).addEventListener('change', (e) => { S[k] = e.target.checked; tickLive(); render(); }));
+document.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', () => {
+  const k = b.dataset.demo;
+  if (k === 'idle2') S.lastTouch -= 121e3;
+  if (k === 'idle5') S.lastTouch -= 301e3;
+  if (k === 'unlock') { S.admin.lockUntil = 0; S.admin.tries = 5; }
+  if (k === 'fit') S.scale = 'fit';
+  if (k === 'one') S.scale = 'one';
+  fit(); idleCheck(); render();
+}));
+
+function fit() {
+  const k = S.scale === 'one' ? 1 : Math.min((window.innerHeight - 40) / 1280, (window.innerWidth - 420) / 720, 1);
+  $('#screen').style.transform = `scale(${k})`;
+  $('#frameWrap').style.width = `${720 * k}px`;
+  $('#frameWrap').style.height = `${1280 * k}px`;
+}
+function idleCheck() {
+  const idle = Date.now() - S.lastTouch;
+  if (S.admin.open && idle > 120e3) { S.admin.open = false; S.adminSub = null; toast('Admin locked after 2 min without a touch'); if (S.page === 'admin') renderContent(false); }
+  if (S.page !== 'overview' && idle > 300e3) { S.modal = null; renderModal(); go('overview'); toast('Back to Overview after 5 min without a touch'); }
+}
+window.addEventListener('resize', fit);
+
+// URL hash for direct links: #page=graphs&range=7d&group=temps&ftab=log&faults=E08,E04&link=OFFLINE&admin=open&sub=service
+function fromHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('page')) S.page = p.get('page');
+  ['ftab', 'range', 'group', 'mode', 'link'].forEach((k) => { if (p.get(k)) S[k] = p.get(k); });
+  if (p.get('faults')) p.get('faults').split(',').forEach((c) => { S.faults[c] = Date.now() - 95e3; });
+  if (p.get('admin') === 'open') S.admin.open = true;
+  if (p.get('sub')) S.adminSub = p.get('sub');
+  if (p.get('detail')) S.detail = p.get('detail');
+  if (p.get('tap')) S.tap = +p.get('tap');
+  if (p.get('scale')) S.scale = p.get('scale');
+  document.querySelector(`input[name=mode][value=${S.mode}]`).checked = true;
+  document.querySelector(`input[name=link][value=${S.link}]`).checked = true;
+  syncBoxes();
+}
+
+fromHash();
+S.link === 'ONLINE' ? tickLive() : (() => { const l = S.link; S.link = 'ONLINE'; tickLive(); S.link = l; })();
+fit();
+render();
+setInterval(() => {
+  if (S.off) return;
+  tickLive(); idleCheck();
+  renderStrip(); renderBanners(); renderTabs();
+  if (['overview', 'cells', 'admin'].includes(S.page)) renderContent();
+}, 1000);
+</script>
+</body>
+</html>
