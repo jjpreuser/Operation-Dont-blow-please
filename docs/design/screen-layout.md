@@ -1,6 +1,6 @@
 # D14 – Screen layout and data map
 
-Status: **Proposed 2026-11-30**, first draft of the pages, the navigation and the Admin page (DD-102 to DD-104, [decisions.md](decisions.md)); open points in section 7. Builds on D1 ([architecture.md](architecture.md): `bess-display` and the laptop dashboard read the same API, DD-14, DD-18), D3 ([data-lifecycle.md](data-lifecycle.md) §6: the tier per graph range, DD-49, DD-101), D5 ([lifecycle.md](lifecycle.md) §5, §6: display connection, shown state), D6 ([fault-handling.md](fault-handling.md): fault list, banner, colours, fault reset) and D11 ([soh.md](soh.md): SoH and its baseline reset). Screen: Raspberry Pi Touch Display 2, 5-inch, 720 × 1280, portrait (DD-89).
+Status: **Proposed 2026-11-30**, first draft of the pages, the navigation and the Admin page (DD-102 to DD-104, [decisions.md](decisions.md)); open points in section 7. Builds on D1 ([architecture.md](architecture.md): `bess-display` and the laptop dashboard read the same API, DD-14, DD-18), D3 ([data-lifecycle.md](data-lifecycle.md) §6: the tier per graph range, DD-49, DD-101), D5 ([lifecycle.md](lifecycle.md) §5, §6: display connection, shown state), D6 ([fault-handling.md](fault-handling.md): fault list, banner, colours, fault reset) and D11 ([soh.md](soh.md): SoH and its baseline reset). Screen: Raspberry Pi Touch Display 2, 5-inch, 720 × 1280 (DD-89), mounted turned 90° (Jelle, 2026-11-30), so the layout is **landscape, 1280 × 720**.
 
 Requirements: S8.1–S8.13 (touchscreen values, Table B), S9.3–S9.12 (pages, graphs, logs, System info, PIN-protected actions), S10.11–S10.14 (CSV, database download, backups), S6.6 / DD-85 (Re-enable fan), S10.9 / DD-65 (SoH baseline reset).
 
@@ -11,29 +11,35 @@ This document says **what is on each page and where its data comes from**. A cli
 - **One page set for both screens.** The touchscreen and the laptop dashboard (S9) have the same pages, fed by the same API (DD-14): Overview, Cells, Graphs, Faults, System and Admin (DD-102). S9.3 asks for Overview, Cells, Graphs, Fault log and System info; Faults holds the fault log and the event log (S9.10), Admin is new.
 - **Read-only, except Admin.** Nothing outside the Admin page changes anything. Admin opens with a small PIN login (DD-103).
 - **No safety on the screen (S11.27).** No page can change a protection limit, a fan table or the fan duty: those come only from the MCU CONFIG (DD-24) and the fan rules (D4). Admin only has the actions the design already allows (fault reset as a request to the MCU, Re-enable fan, SoH baseline reset, Pi shutdown) and Pi-side housekeeping.
-- **Phone-sized pixels.** 720 × 1280 on a 5-inch panel is about 295 pixels per inch, 11.6 px per mm, like a phone. Sizes below are in screen pixels: touch targets at least 104 px (9 mm), body text about 34 px, small text at least 26 px, the big values 80–120 px. A 6-column table does not fit; lists use two-line rows.
+- **Landscape, phone-sized pixels.** The panel is turned 90°: 1280 × 720 on a 5-inch panel, about 110 × 62 mm, 295 pixels per inch (11.6 px per mm), like a phone on its side. Sizes below are in screen pixels: touch targets at least 76–104 px high (6.5–9 mm), body text about 26–30 px, small text at least 20 px, the big values 42–64 px. The height is the scarce side, so navigation goes in a rail on the left and most pages use two columns; a 6-column table fits in one-line rows.
+- **Rotation.** The panel is natively portrait (DD-89), so the compositor turns its output (the cage / wlroots output transform, 90° or 270° depending on which way the panel is mounted) and the touch input must turn with it. This is check (d) of the D8 reminder (egui + cage on the Pi 4).
 - **Touch, no hover.** Graph values are read by tapping (S9.7 "tapping or hovering"); on the laptop, hover works as well.
 - **Every value shows its state.** Live values are coloured (S8.11, DD-81, DD-92), greyed while OFFLINE (S8.12), "--" when hidden (S2.4) and "N/A" when invalid (DD-41), on every page.
 
 ## 2. Frame shared by every page (DD-102)
 
 ```text
- 0 ┌──────────────────────────────────────────┐
-   │ [CHARGING]        SoC 64 %      14:32:07 │  status strip, 96 px
-96 ├──────────────────────────────────────────┤
-   │ ██ E08 ESTOP – Emergency stop pressed ██ │  banners, 64 px each,
-   │ ░░ BMS communication lost  (14:31:58) ░░ │  only while they apply
-   ├──────────────────────────────────────────┤
-   │                                          │
-   │                                          │
-   │               page content               │  scrolls vertically
-   │          (1072 px without banners)       │  when it does not fit
-   │                                          │
-   │                                          │
-1168├──────┬──────┬──────┬──────┬──────┬──────┤
-   │  ◉   │ ▮▮▮▮ │  ╱╲  │  ⚠ 2 │  ⓘ   │  🔒  │  tab bar, 112 px,
-   │Overvw│Cells │Graphs│Faults│System│Admin │  6 tabs of 120 px
-1280└──────┴──────┴──────┴──────┴──────┴──────┘
+   0   120                                                                     1280
+ 0 ┌──────┬──────────────────────────────────────────────────────────────────────┐
+   │  ◉   │ [CHARGING]              SoC 64 %                 14:32:07 last update │ status strip, 80 px
+   │Overvw├──────────────────────────────────────────────────────────────────────┤
+120├──────┤ ██ E08 ESTOP  Emergency stop pressed. All outputs off.            ██ │ banners, 56 px each,
+   │ ▮▮▮▮ │ ░░ BMS communication lost  last update 14:31:58                   ░░ │ only while they apply
+   │Cells ├──────────────────────────────────────────────────────────────────────┤
+240├──────┤                                                                      │
+   │  ╱╲  │                                                                      │
+   │Graphs│                                                                      │
+360├──────┤                           page content                               │
+   │ ⚠ 2  │                  1160 × 640 px without banners                       │
+   │Faults│                  scrolls vertically when it does not fit             │
+480├──────┤                                                                      │
+   │  ⓘ   │                                                                      │
+   │System│                                                                      │
+600├──────┤                                                                      │
+   │  🔒  │                                                                      │
+   │Admin │                                                                      │
+720└──────┴──────────────────────────────────────────────────────────────────────┘
+     navigation rail, 120 px wide, 6 tabs of 120 × 120 px
 ```
 
 - **Status strip** on every page: the shown state as a coloured badge (S8.9: IDLE, CHARGING, DISCHARGING, FAULT, E-STOP, OFFLINE or unknown), SoC (S8.7) and the time of the last BMS update, hh:mm:ss (Table B). Tapping the strip goes to Overview.
@@ -43,7 +49,7 @@ This document says **what is on each page and where its data comes from**. A cli
   3. grey: "Monitor service restarting…" when the display has lost the core (DD-32, DD-77), instead of banner 2;
   4. blue: "Waiting for BMS configuration" in WAIT_CONFIG (DD-69).
   Tapping a fault banner opens Faults.
-- **Tab bar**: six tabs with icon and label. The Faults tab carries the number of active faults, red when one is Critical, yellow for Warnings only. The Admin tab shows a lock, open while the Admin session lasts.
+- **Navigation rail** on the left: six tabs of 120 × 120 px with icon and label, always visible, the open page marked by a bar on its left edge. The Faults tab carries the number of active faults, red when one is Critical, yellow for Warnings only. The Admin tab shows a lock, open while the Admin session lasts.
 - The display starts on Overview (S7.4) and returns to it after 5 minutes without a touch (open point 7.3); the Admin session ends then too.
 
 ## 3. Pages
@@ -51,29 +57,21 @@ This document says **what is on each page and where its data comes from**. A cli
 ### 3.1 Overview (S9.4, S8.1–S8.3, S8.5, S8.6, S8.13, Table B)
 
 ```text
-┌──────────────────────────────────────────┐
-│      ╭─────╮              ╭─────╮        │
-│     │  64 % │            │  97 % │       │  SoC and SoH gauges
-│      ╰─────╯              ╰─────╯        │  300 px
-│        SoC                  SoH          │
-├─────────────┬──────────────┬─────────────┤
-│  13.28 V    │   +7.95 A    │  +105.6 W   │  pack V, current, power
-│  Pack       │   Current    │  Power      │  150 px (S8.8 sign)
-├─────────────┴──────────────┴─────────────┤
-│ Time to full 01:12   (hidden < 0.2 A)    │  S8.13, 70 px
-├──────────────────────┬───────────────────┤
-│ Today   in  4.21 Ah  │  out  2.05 Ah     │  Table B, 120 px
-│         in 55.3 Wh   │  out 26.9 Wh      │
-├──────────┬─────────┬─────────┬───────────┤
-│ Cell     │Terminal │ Air out │ Air in    │  4 temperatures,
-│ 31.2 °C ▲│ 29.8 °C │ 27.5 °C │ N/A       │  max marked ▲, 130 px
-├──────────┴─────────┴─────────┴───────────┤
-│ Fans 45 %  · 1260 / 1250 rpm · battery   │  duty, rpm, reason, 80 px
-├──────────────────────────────────────────┤
-│ Active faults (2)                        │  S8.5, S8.10, rest of
-│ ● E05 Cell over-temp warn   14:30:12     │  the page; at most 3,
-│ ● E13 …                                  │  "All faults ›" to Faults
-└──────────────────────────────────────────┘
+┌───────────────┬──────────────┬──────────────┬──────────────┬──────────────┐
+│    ╭─────╮    │ 13.28 V      │ +7.95 A      │ +105.6 W     │ 01:12        │ pack V, current, power
+│   │ 64 % │    │ Pack voltage │ Current      │ Power        │ Time to full │ (S8.8 sign), time to
+│    ╰─────╯    │              │              │              │ (hh:mm)      │ full / empty (S8.13)
+│      SoC      ├──────────────┼──────────────┼──────────────┼──────────────┤
+│               │ 31.2 °C      │ 29.8 °C      │ 27.5 °C      │ 22.4 °C      │ 4 temperatures,
+│    ╭─────╮    │ Cell ▲ max   │ Terminal     │ Air out      │ Air in       │ max marked
+│   │ 97 % │    ├──────────────┴──────────────┼──────────────┴──────────────┤
+│    ╰─────╯    │ Today  in 4.21 Ah  out 2.05 │ Fans · battery curve        │ Table B today values;
+│      SoH      │        in 55.3 Wh  out 26.9 │ 45 %   1260 / 1250 rpm      │ duty, rpm, reason
+│               ├─────────────────────────────┴─────────────────────────────┤
+│  gauges,      │ Active faults (2)                          [All faults ›] │ S8.5, S8.10: at most
+│  262 px wide  │ ┃ E08 ESTOP  Critical                           14:30:12 │ 2 rows, the rest on
+│               │ ┃ E13 CELL_IMBALANCE  Warning                   14:31:40 │ Faults
+└───────────────┴───────────────────────────────────────────────────────────┘
 ```
 
 - SoH shows "N/A – being measured" until a baseline exists (DD-65).
@@ -84,21 +82,17 @@ This document says **what is on each page and where its data comes from**. A cli
 ### 3.2 Cells (S9.5, S8.4)
 
 ```text
-┌──────────────────────────────────────────┐
-│  3.40 ┤                                  │
-│       │  ██    ██    ██    ██            │  bar chart, 4 groups,
-│  3.30 ┤  ██    ██    ██    ██            │  y axis zoomed to the
-│       │  ██    ██    ██    ██            │  values ± 50 mV, the
-│  3.20 ┤  ██    ██    ██    ██            │  yellow / red levels as
-│       └──CG1───CG2───CG3───CG4──         │  lines; 600 px
-├──────────────────────────────────────────┤
-│ Group   Voltage                          │
-│ CG1     3.321 V                          │  table, min and max
-│ CG2     3.318 V  ▼ min                   │  marked, 1 mV (Table B)
-│ CG3     3.334 V  ▲ max                   │
-│ CG4     3.325 V                          │
-│ ΔV      16 mV                            │
-└──────────────────────────────────────────┘
+┌────────────────────────────────────────┬──────────────────────────────┐
+│ 3.40 ┤              ▲ max              │ CG1   3321 mV                │ table, min and max
+│      │              ████               │ CG2   3318 mV  ▼ min         │ marked, 1 mV
+│ 3.35 ┤              ████               │ CG3   3334 mV  ▲ max         │ (Table B)
+│      │ ████  ▼ min  ████  ████         │ CG4   3325 mV                │
+│ 3.30 ┤ ████  ████   ████  ████         │ ΔV    16 mV                  │
+│      └─CG1───CG2────CG3───CG4──        ├──────────────────────────────┤
+│ bar chart 690 × 560 px, y axis zoomed  │ note on the axis zoom        │
+│ to the values ± 50 mV, yellow / red    │                              │
+│ levels as dashed lines when in view    │                              │
+└────────────────────────────────────────┴──────────────────────────────┘
 ```
 
 Each bar and row carries its S8.11 colour. ΔV = max − min of the valid groups; with an invalid group it is computed from the others and marked.
@@ -106,24 +100,21 @@ Each bar and row carries its S8.11 colour. ΔV = max − min of the valid groups
 ### 3.3 Graphs (S9.6–S9.8)
 
 ```text
-┌──────────────────────────────────────────┐
-│ (Temps)(SoC·SoH)(Voltage)(Current·Power) │  group chips, scroll
-│ (Cells)(Fans)                            │  sideways; 2 rows max
-├──────────────────────────────────────────┤
-│  [1 h] [24 h] [7 d] [30 d] [All]         │  range, 104 px buttons
-├──────────────────────────────────────────┤
-│                                          │
-│   ╱╲    ___                              │  one plot, 620 px;
-│  ╱  ╲__╱   ╲___╱‾‾╲                      │  min–max band + average
-│ ░░░░░░░░░░░░░░░░░░░░░                    │  line for 10-min and
-│                                          │  daily data (S9.8)
-│ ──────┼──────────────────────────        │
-│  14:32:07  t_cell 31.2 °C                │  tap: crosshair + value
-├──────────────────────────────────────────┤
-│ ■ Cell   min 24.1  avg 28.3  max 31.2 °C │  legend: one row per
-│ ■ Term   min 23.9  avg 27.0  max 29.8 °C │  line, tap to hide;
-│ …                                        │  min/avg/max of range
-└──────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│ (Temps) (SoC · SoH) (Voltage) (Current · Power) (Cells) (Fans)           │ group chips, 64 px
+├────────────────────────────────────────────────┬─────────────────────────┤
+│ °C                                             │ [ 1 h ] [24 h ] [ 7 d ] │ range buttons,
+│ 35 ┤      ╱╲            ╱╲            ╱╲       │ [30 d ] [ All ]         │ 84 px high
+│    │     ╱  ╲          ╱  ╲     │    ╱  ╲      │ agg_10min · 1008 points │ tier read (DD-101)
+│ 30 ┤    ╱    ╲        ╱    ╲    │   ╱    ╲     ├─────────────────────────┤
+│    │ ░░╱░░░░░░╲░░░░░░╱░░░░░░╲░░●░░╱░░░░░░╲░░   │ Thu 26 Nov 23:30–23:40  │ tap: crosshair,
+│ 25 ┤                            │              │ ■ Cell 23.0 °C (23.0 to │ time, values
+│    │                            │              │   23.2)  …              │ (min / max for
+│ 20 ┤                            │              ├─────────────────────────┤ aggregate points)
+│    └──Tue────Wed────Thu────Fri──┼─Sat────Sun── │ ■ Cell     21.0 to 33.9 │ legend: tap a row
+│ one plot, 790 × 528 px; min–max band + average │ ■ Terminal 20.4 to 35.2 │ to hide the line;
+│ line for 10-min and daily data (S9.8)          │ …                       │ min / max of range
+└────────────────────────────────────────────────┴─────────────────────────┘
 ```
 
 Groups (each one plot, its lines in one unit):
@@ -157,29 +148,30 @@ Ranges (S9.7) and the tier they read (DD-49, DD-101: the start of the range deci
 Three tabs at the top of the page: **Active**, **Fault log**, **Event log**.
 
 ```text
-┌──────────────────────────────────────────┐
-│ [Active 2] [Fault log] [Event log]       │
-├──────────────────────────────────────────┤
-│ ┃ E08  ESTOP              Critical       │  Active: one card per
-│ ┃ Emergency stop pressed. All outputs    │  fault, S8.10: code,
-│ ┃ off.                                   │  name, description,
-│ ┃ since 14:30:12                         │  severity, time
-├──────────────────────────────────────────┤
-│ Fault log      Severity ▾   Date ▾  Sort▾│  filters (S9.9)
-│ 14:30:12  E08 ESTOP          Critical    │  two-line rows:
-│   at report: —   cleared: active         │  time, code, name,
-│ 11:02:40  E05 Cell over-temp Warning     │  severity / value at
-│   at report: 46.1 °C  cleared 11:09:05   │  report, cleared time
-└──────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│ [ Active (2) ] [ Fault log ] [ Event log ]                               │ 76 px
+├──────────────────────────────────────────────────────────────────────────┤
+│ Active: cards in two columns (S8.10: code, name, description,            │
+│ severity, time)                                                          │
+│ ┃ E08 ESTOP           Critical  │ ┃ E13 CELL_IMBALANCE       Warning      │
+│ ┃ Emergency stop pressed. All   │ ┃ Voltage difference between cells     │
+│ ┃ outputs off.  since 14:30:12  │ ┃ larger than allowed. since 14:31:40  │
+├──────────────────────────────────────────────────────────────────────────┤
+│ Fault log: (All)(Critical)(Protection)(Warning)  (Today)(7 d)(30 d)(All) │ filter chips (S9.9)
+│ TIME ▼      CODE NAME                  SEVERITY  AT REPORT     CLEARED   │ tap a title to sort
+│ 30 Nov 14:30 E08 ESTOP                 Critical  –             active    │ one-line rows, 76 px;
+│ 30 Nov 11:02 E13 CELL_IMBALANCE        Warning   ΔV 58 mV      11:09     │ tap a row for its
+│ 27 Nov 12:15 E04 OVERCURRENT_DISCHARGE Latched   −5.62 A       12:27     │ detail
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Active**: the live fault list in display order (Critical > Protection > Warning, then lowest code, DD-33), from the live state; "last known" in grey while OFFLINE (DD-29). Unknown codes E20–E32 last (DD-68).
-- **Fault log**: the `event` rows of kind FAULT and WARNING (DD-20). Columns S9.9: time, code, name, severity, the value at report (DD-35, labelled so), cleared time. Filter by severity and by date (today, 7 days, 30 days, all); sort by time, code or severity. Tap a row: the detail with every value of the raising frame (DD-22) and, when it has one, the ±60 s snapshot as a graph (DD-21) with "Export CSV" on the laptop.
+- **Fault log**: the `event` rows of kind FAULT and WARNING (DD-20). Columns S9.9: time, code, name, severity, the value at report (DD-35, labelled so), cleared time. Filter by severity and by date (today, 7 days, 30 days, all); sort by time, code or severity by tapping the column title. Tap a row: the detail, with every value of the raising frame (DD-22) on the left and, when it has one, the ±60 s snapshot as a graph (DD-21) on the right, with "Export CSV" on the laptop.
 - **Event log**: the SYSTEM events (S9.10: STARTUP, SHUTDOWN, LOG_GAP, STATE_CHANGE, FAULT_RESET, FW_CHANGE, CONFIG_ACCEPTED, FRAMES_LOST, …), newest first, with a type filter.
 
 ### 3.5 System (S9.11, S10.12)
 
-A read-only list in sections:
+A read-only list in sections, in two columns:
 
 | Section | Items | Source |
 |---|---|---|
@@ -197,23 +189,28 @@ On the laptop the Data section has **Download database** (S10.12): a consistent 
 **Login.** Tapping the Admin tab shows a small PIN keypad: 4–6 digits (S9.12), dots for the digits, a counter "2 of 5 tries left" after a wrong PIN; after 5 wrong tries the keypad is locked for 5 minutes with a countdown (S9.12, `PIN_LOCK` event). A correct PIN opens the Admin page.
 
 ```text
-┌──────────────────────────────────────────┐       ┌──────────────────────────────────────────┐
-│             Admin – enter PIN            │       │ Admin                         [Lock 🔒]  │
-│               ● ● ● ○ ○ ○                │       ├──────────────────────────────────────────┤
-│                                          │       │ Actions                                  │
-│        ┌─────┐ ┌─────┐ ┌─────┐           │       │  [ Fault reset ]  E04 latched            │
-│        │  1  │ │  2  │ │  3  │           │       │  [ Re-enable fan 2 ] (only if off)       │
-│        ├─────┤ ├─────┤ ├─────┤           │       │  [ Reset SoH baseline ]                  │
-│        │  4  │ │  5  │ │  6  │           │  ──►  │  [ Shut down Pi ]                        │
-│        ├─────┤ ├─────┤ ├─────┤           │       ├──────────────────────────────────────────┤
-│        │  7  │ │  8  │ │  9  │           │       │ PIN            [ Change PIN ]            │
-│        ├─────┤ ├─────┤ ├─────┤           │       ├──────────────────────────────────────────┤
-│        │  ⌫  │ │  0  │ │  ✓  │           │       │ Data and backup                          │
-│        └─────┘ └─────┘ └─────┘           │       │  [ Back up now to USB ]  last: 00:00 OK  │
-│                                          │       │  [ Export CSV to USB ]                   │
-│        3 of 5 tries left                 │       ├──────────────────────────────────────────┤
-└──────────────────────────────────────────┘       │ Service                              ›   │
-                                                   └──────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│                                           ┌─────┐ ┌─────┐ ┌─────┐        │
+│                                           │  1  │ │  2  │ │  3  │        │ keypad: keys of
+│                                           ├─────┤ ├─────┤ ├─────┤        │ 140 × 108 px
+│   Admin – enter PIN                       │  4  │ │  5  │ │  6  │        │
+│   ● ● ● ○ ○ ○                             ├─────┤ ├─────┤ ├─────┤        │
+│   Wrong PIN · 3 of 5 tries left           │  7  │ │  8  │ │  9  │        │
+│                                           ├─────┤ ├─────┤ ├─────┤        │
+│                                           │  ⌫  │ │  0  │ │  ✓  │        │
+│                                           └─────┘ └─────┘ └─────┘        │
+└──────────────────────────────────────────────────────────────────────────┘
+                                    │ correct PIN
+                                    ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│ Admin   locks in 1:57 without a touch                          [🔒 Lock] │
+│ ACTIONS                              │ PIN                               │
+│ [ Fault reset        ] E04 latched   │ [ Change PIN       ] 0 wrong tries│
+│ [ Re-enable fan 2    ] only if off   │ DATA AND BACKUP                   │
+│ [ Reset SoH baseline ] battery swap  │ [ Back up to USB   ] last 00:00 OK│
+│ [ Shut down Pi       ] fans 100 %    │ [ Export CSV to USB]              │
+│                                      │ [ Service  link, CONFIG, fans … ›]│
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
 **Session.** The session ends on Lock, on leaving the Admin tab, or after 2 minutes without a touch (on the laptop: 10 minutes without a request). Every action inside still asks for confirmation in a dialog that says what will happen (S9.12 "confirmation dialog and a PIN": the PIN is the login). Every login, the lock (`PIN_LOCK`) and every action are logged as SYSTEM events, with the screen it came from (touchscreen or laptop address) in the detail. New system types for it (open point 8): `ADMIN_LOGIN`, `PIN_CHANGED`, `SOH_BASELINE_RESET`; the others exist (`FAULT_RESET`, `FAN_REENABLED`, `SHUTDOWN`). Wrong tries before the lock are counted, not logged one by one.
@@ -300,7 +297,7 @@ D14a – pages and navigation:
 ```mermaid
 flowchart TB
     START(["display start (S7.4)"]) --> OV
-    subgraph TABS["Tab bar (every page)"]
+    subgraph TABS["Navigation rail (every page)"]
         OV["Overview\nSoC, SoH, V, I, P, today, temps, fans, faults"]
         CE["Cells\nbars + table, min / max / ΔV"]
         GR["Graphs\ngroup chips, range, tap for value"]
@@ -341,7 +338,7 @@ stateDiagram-v2
 2. **"All" range** on Graphs (daily data since the start) is not in S9.7's list; proposed for the SoH trend and the long-term view (DD-104).
 3. **Timeouts**: back to Overview after 5 minutes without a touch, Admin session 2 minutes (screen) and 10 minutes (laptop). Proposals.
 4. **Screen off / dimming** when nobody touches it (backlight life, power): not in the requirements. Proposal: dim after 10 minutes, wake on touch, never dim while a Critical fault is active.
-5. **Landscape** is not considered; the layout is portrait (DD-89 native). The D8 reminder (egui + cage on the Pi 4) checks touch and rendering in portrait.
+5. **Rotation direction**: the screen is turned 90° (landscape, decided 2026-11-30); whether the output transform is 90° or 270° depends on how the panel sits in the cabinet (where the ribbon comes out). Set once in the compositor; check (d) of the D8 reminder checks that touch turns with the picture. The bess-display preview is still portrait and changes with the S8 screens.
 6. **Laptop layout**: the same pages and blocks, laid out wider (two columns) on a laptop; the touchscreen layout above is the reference.
 7. **Icons and fonts** must be stored on the Pi and have a DD-19 licence (S9.2); egui's built-in fonts are already allowed (DD-93).
 8. **New event types** `ADMIN_LOGIN`, `PIN_CHANGED` and `SOH_BASELINE_RESET` extend the D2 `system_type` list ([database.md](database.md)); the list has a CHECK in the schema (DD-96), so adding them is a schema migration (DD-73).
@@ -349,6 +346,6 @@ stateDiagram-v2
 
 ## 8. Decisions
 
-- DD-102 Page set and frame: Overview, Cells, Graphs, Faults (Active, Fault log, Event log), System and Admin on the touchscreen and the laptop dashboard alike; status strip, banners and a bottom tab bar on every page. Proposed 2026-11-30.
+- DD-102 Page set and frame: Overview, Cells, Graphs, Faults (Active, Fault log, Event log), System and Admin on the touchscreen and the laptop dashboard alike; status strip, banners and a navigation rail on the left on every page; landscape 1280 × 720, the panel turned 90°. Proposed 2026-11-30.
 - DD-103 Admin page behind a small PIN login: one PIN (S9.12 rules), session until Lock, leaving the page or idle; every action still confirmed in a dialog; tries and lock shared by both screens; everything logged. Proposed 2026-11-30.
 - DD-104 Graphs page: one plot per signal group, ranges 1 h, 24 h, 7 d, 30 d and All, tap for exact value and time, min–max band with the average line for aggregate data. Proposed 2026-11-30.
