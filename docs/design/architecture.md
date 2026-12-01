@@ -37,6 +37,8 @@ flowchart LR
 
 UART: 115200 8N1, binary frames `AA 55`, protocol version 0x03, CRC-16/CCITT-FALSE (UART draft V2, DD-40).
 
+Every measurement of the battery and the power path comes from the MCU over this UART; the Pi only receives it and has no analog inputs or measurement wiring of its own (DD-106). The fan tachs, the fan controllers and the RTC above are the Pi's only other inputs.
+
 ## 2. Inside bess-core
 
 Boxes are async tasks (tokio) unless marked *thread*. Arrows are channels: `watch` = latest value only, `broadcast` = every sample to each listener, `mpsc` = work queue to a single owner. Tasks share state only through these channels (DD-70).
@@ -156,5 +158,9 @@ Proposed 2026-11-02:
 - DD-87 Toolkit: egui/eframe + `egui_plot` inside the cage kiosk compositor; `cargo-deny` and `cargo-about` in CI; to check on the Pi 4 with the Touch Display 2.
 - DD-88 (proposed) Pi header pin map in [pi-pinout.md](pi-pinout.md): MCU UART on the PL011 (GPIO14/15), serial console off.
 - DD-89 Touchscreen: Raspberry Pi Touch Display 2, 5-inch, 720 × 1280, DSI.
+
+Agreed 2026-12-01:
+
+- DD-106 Every measurement comes from the MCU over the UART; the Pi only receives the data (no analog inputs, no measurement wiring to the Pi).
 
 Open: SoH method (D9). Fan controller hardware and core-down fallback proposed in D10 ([fan-hardware.md](fan-hardware.md), DD-56 to DD-61).

@@ -1,6 +1,6 @@
 # Raspberry Pi 4 pin map
 
-Status: **Proposed 2026-11-17** (DD-88), to be confirmed with electronics against the wiring diagram; the touchscreen is agreed (DD-89). The single list of what goes on which Pi pin; the reasons are in the design docs it points to. Fan pins come from D10 ([fan-hardware.md](fan-hardware.md), DD-58 agreed, DD-86 proposed); the MCU UART from the firmware UART draft V2 (115200 8N1, DD-40); the RTC from D5 ([lifecycle.md](lifecycle.md) §4, DD-79); the touchscreen is the Raspberry Pi Touch Display 2, 5-inch (DD-89, [Raspberry Pi documentation](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html)). Open points in section 5.
+Status: **Proposed 2026-11-17** (DD-88), to be confirmed with electronics against the wiring diagram; the touchscreen is agreed (DD-89), and so is the rule that no measurement wiring goes to the Pi (DD-106, 2026-12-01). The single list of what goes on which Pi pin; the reasons are in the design docs it points to. Fan pins come from D10 ([fan-hardware.md](fan-hardware.md), DD-58 agreed, DD-86 proposed); the MCU UART from the firmware UART draft V2 (115200 8N1, DD-40); the RTC from D5 ([lifecycle.md](lifecycle.md) §4, DD-79); the touchscreen is the Raspberry Pi Touch Display 2, 5-inch (DD-89, [Raspberry Pi documentation](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html)). Open points in section 5.
 
 GPIO numbers are BCM numbers (what the software uses); "pin" is the physical pin on the 40-pin header. Pin 1 is the square pad, the corner nearest the SD card slot; odd pins are on the inner row, even pins on the board edge.
 
@@ -28,6 +28,8 @@ GPIO numbers are BCM numbers (what the software uses); "pin" is the physical pin
 | RTC ground (proposal) | 25 | GND | RTC module GND | |
 
 The fan PWM lines do **not** go to the Pi: each EMC2101 FAN pin drives its fan's PWM wire through the thermostat contact (D10 §2). The fans' 12 V comes through the safety relay (E7.7), not from the Pi. The touchscreen's picture and touch go over the DSI ribbon cable (section 4), not over header pins; only its power comes from the header.
+
+No measurement wiring goes to the Pi: it has no analog inputs, and every voltage, current, temperature and state of the battery and power path comes from the MCU over the UART (DD-106). A value that is not in TELEMETRY yet (for example a converter or USB output voltage) is measured by the BMS and added to the UART protocol, not wired to a Pi pin.
 
 ## 2. Header overview
 
@@ -92,4 +94,5 @@ On the bench the MCU is a Nucleo board on USB (`/dev/ttyACM0`, ST-LINK virtual C
 - **RTC module:** not chosen (DD-79 needs one, the Pi 4 has none). The proposal is a DS3231 on I2C-1. If it has its own pull-ups, check the combined pull-up strength on I2C-1 together with the Pi's 1.8 kΩ.
 - **I2C-3 pull-ups:** GPIO4/5 have no pull-ups on the Pi, so the EMC2101 #2 breakout must have its own SDA/SCL pull-ups to 3.3 V. Check on the Adafruit board.
 - **Pin choice:** GPIO17/27 (tach) and GPIO4/5 (I2C-3) are the D10 proposal (DD-58, DD-86); GPIO14/15 for the MCU follows the Pi's standard UART. All to confirm with the wiring diagram and the electronics team; this doc and fan-hardware.md §2 change together.
+- **System Block Diagram (Miro, electrical):** it draws "HDMI 5V" from the Pi to the screen and a "voltage reading" from the OUT voltage converter (batt to 5 V) into the Pi. The screen is on DSI with 5 V from pin 2 (section 4, DD-89), and that voltage belongs to the BMS, which can send it over the UART (DD-106). Raised with electronics on the diagram 2026-12-01.
 - **Reset button / E-stop:** not on the Pi. Physical resets stay on the BMS (UART draft §8, E7.5).
