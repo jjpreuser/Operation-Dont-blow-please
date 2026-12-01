@@ -81,6 +81,18 @@ Defaults: database `/var/lib/bess/bess.db`, MCU UART `/dev/ttyAMA0`
 It stops cleanly on SIGTERM or Ctrl-C. The systemd units, the settings file
 and the web dashboard are not written yet.
 
+**UART probe** (bring-up on the Pi, [`pi-bringup.md`](../docs/testing/pi-bringup.md)):
+
+```sh
+cargo run --release -p bess-core --bin uart-probe -- [--serial DEVICE] [--no-hex] [--save FILE] [--seconds N]
+cargo run -p bess-core --bin uart-probe -- --replay FILE   # any PC
+```
+
+It only listens on the MCU UART and shows every read as hex and text, each
+valid frame decoded, what the parser rejected, sequence jumps, silences of
+3 s and TELEMETRY intervals outside 1 s ± 10 %, then the totals on Ctrl-C.
+Stop `bess-core` first.
+
 ## Licence
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
