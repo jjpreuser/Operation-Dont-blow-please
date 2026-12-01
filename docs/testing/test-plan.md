@@ -204,6 +204,8 @@ All at the Cloud level, or by inspection. These tests start once TE IT approves 
 
 Status 2026-11-25: the tests written so far, all in `monitor/` and run by CI ([monitor-ci.yml](../../.github/workflows/monitor-ci.yml)) on every push. Paths are relative to `monitor/`; a file under `src/` holds its tests in a `tests` module at the bottom.
 
+For the first checks with the real MCU (S5.8, S5.9 at L4), `uart-probe` (`bess-core/src/probe.rs`, L1-tested there) listens on the UART and reports decoded frames, parser rejections, sequence jumps, silences and TELEMETRY intervals outside 1 s ± 10 %; the steps are in [pi-bringup.md](pi-bringup.md).
+
 `bess-core/tests/runtime.rs` and the `bess-display` preview tests (`src/pipeline.rs`) run the whole core in `cargo test` against a simulated MCU (`protocol::sim`) over an in-process link. It counts as L1 here: the L3 run on a virtual serial port with scripted scenarios is still to do for every requirement below.
 
 | Req | Level done | Tests | What they cover | Still to do |

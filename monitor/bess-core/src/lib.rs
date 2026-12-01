@@ -19,6 +19,7 @@ pub mod faults;
 pub mod history;
 pub mod link;
 pub mod live;
+pub mod probe;
 pub mod ring;
 pub mod runtime;
 pub mod sample;
