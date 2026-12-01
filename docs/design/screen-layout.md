@@ -4,7 +4,7 @@ Status: **Agreed 2026-11-30** (Jelle): the pages, the navigation and the Admin p
 
 Requirements: S8.1–S8.13 (touchscreen values, Table B), S9.3–S9.12 (pages, graphs, logs, System info, PIN-protected actions), S10.11–S10.14 (CSV, database download, backups), S6.6 / DD-85 (Re-enable fan), S10.9 / DD-65 (SoH baseline reset).
 
-This document says **what is on each page and where its data comes from**. A clickable mockup of all six pages with fake data and demo controls (state, link, faults, timers) is in [mockups/screen-layout.html](mockups/screen-layout.html): open it in a browser, no internet needed, demo PIN 0000 (the first PIN, DD-105). It is a design aid only; the bess-display preview (card C4) shows a first single-page version that becomes the Overview page.
+This document says **what is on each page and where its data comes from**. A clickable mockup of all six pages with fake data and demo controls (state, link, faults, timers) is in [mockups/screen-layout.html](mockups/screen-layout.html): open it in a browser, no internet needed, demo PIN 0000 (the first PIN, DD-105). It is a design aid only. Since 2026-11-30 the bess-display preview (card C4) draws these pages with the core's real data (`monitor/bess-display/src/ui/`; `--screenshots DIR` saves each page as a PNG); what the core does not have yet says so on the page (section 4).
 
 ## 1. Principles
 
@@ -251,22 +251,22 @@ Everything the pages show, where it comes from, and whether the core has it toda
 | Pack voltage | Overview, Graphs | V, 0.01 V, 1 s | live: `pack_v`; history | yes |
 | Current (+ charge) | Overview, Graphs | A, 0.01 A, 1 s | live: `current_a` (sign inverted once, DD-72) | yes |
 | Power | Overview, Graphs | W, 0.1 W, 1 s | live: `power_w` | yes |
-| Energy in / out, today | Overview | Wh, 0.1 Wh, 1 s | aggregator: today's closed 10-min rows + the open interval | **no**: new live field |
-| Charge in / out, today | Overview | Ah, 0.01 Ah, 1 s | as above | **no**: new live field |
-| Energy and charge, total | System | Wh / Ah | sum of `agg_daily` + today | **no**: new query |
+| Energy in / out, today | Overview | Wh, 0.1 Wh, 1 s | aggregator: today's closed 10-min rows + the open interval | preview: the rows + the ring buffer after them (`bess-display/src/data.rs`); still a new live field |
+| Charge in / out, today | Overview | Ah, 0.01 Ah, 1 s | as above | as above |
+| Energy and charge, total | System | Wh / Ah | sum of `agg_daily` + today | preview: summed on the display from `Store::points` |
 | Each temperature + max | Overview, Graphs | °C, 0.1 °C, 1 s | live: `t_*`; max picked on the display | yes |
 | Cell-group voltages, min / max / ΔV | Cells, Graphs | mV, 1 mV, 1 s | live: `cell_v`; min / max / ΔV on the display | yes |
 | Fan duty, reason | Overview, Graphs, Service | %, 1 %, 1 s | live: `fan` | yes |
 | Fan speed per fan | Overview, Graphs, Service | rpm, 30 rpm, 1 s | fan_controller tach read | **no**: fan output and tach not written (D10) |
 | Active faults: code, name, description, severity | strip, Overview, Faults | ≤ 1 s | live: `faults` | yes |
-| Active faults: time of occurrence | Overview, Faults | hh:mm:ss | open event's raise time | **no**: add to the live fault list |
+| Active faults: time of occurrence | Overview, Faults | hh:mm:ss | open event's raise time | `Store::open_fault_times`; still to add to the live fault list |
 | Critical banner | every page | ≤ 1 s | live: `critical_banner` | yes |
-| Time of last BMS update | strip, comm-lost banner | hh:mm:ss, 1 s | receive time of the last valid frame | **no**: add to the live state |
-| Time to empty / full | Overview | hh:mm | current, SoC, `CAP_AH`, SoH (S8.13); 100 % SoH until a baseline (DD-65) | **no**: new, in the core |
+| Time of last BMS update | strip, comm-lost banner | hh:mm:ss, 1 s | receive time of the last valid frame | preview: the newest ring buffer sample; still to add to the live state |
+| Time to empty / full | Overview | hh:mm | current, SoC, `CAP_AH`, SoH (S8.13); 100 % SoH until a baseline (DD-65) | yes: `bess_core::estimate` (on the display for now) |
 | Equivalent full cycles | System | 0.1, 1 day | sum of `agg_daily.equiv_cycles` | stored; **no** query |
 | Graph points | Graphs | per range | `history` (DD-101) | yes (not on the API yet) |
-| Fault log, event log | Faults | – | `event` table, filter and sort | **no**: query not written |
-| Fault detail + snapshot | Faults | – | `event`, `snapshot_sample` | snapshot CSV yes; query for the graph no |
+| Fault log, event log | Faults | – | `event` table, filter and sort | yes: `Store::events` (filter and sort on the screen) |
+| Fault detail + snapshot | Faults | – | `event`, `snapshot_sample` | yes: `Store::events`, `Store::snapshot_rows` |
 | Versions, CONFIG, limits | System, Service | – | live: `firmware`, `capacity_ah`; `mcu_config` | partly: firmware and capacity only |
 | Uptime, clock status, IP | System, Service | – | core, `clock_manager` | **no**: `clock_manager` not written |
 | DB size, last backup | System, Admin | – | file size, `event` | **no**: backups not written |
@@ -338,7 +338,7 @@ stateDiagram-v2
 2. ~~**"All" range**~~ on Graphs (daily data since the start) is not in S9.7's list; kept for the SoH trend and the long-term view. Agreed with DD-104 (2026-11-30).
 3. ~~**Timeouts**~~: back to Overview after 5 minutes without a touch, Admin session 2 minutes (screen) and 10 minutes (laptop). Agreed with DD-102 and DD-103 (2026-11-30); they become TOML settings.
 4. ~~**Screen off / dimming**~~: dropped 2026-11-30 (Jelle, DD-105). The screen never dims or switches off by itself; the backlight stays at the brightness set on the Service page.
-5. ~~**Rotation direction**~~: decided 2026-11-30 (Jelle, DD-105): output transform **90°** in cage. Check (d) of the D8 reminder checks that touch turns with the picture. The bess-display preview is still portrait and changes with the S8 screens.
+5. ~~**Rotation direction**~~: decided 2026-11-30 (Jelle, DD-105): output transform **90°** in cage. Check (d) of the D8 reminder checks that touch turns with the picture. The bess-display preview is landscape since 2026-11-30.
 6. **Laptop layout**: the same pages and blocks, laid out wider (two columns) on a laptop; the touchscreen layout above is the reference. Deferred 2026-11-30 (Jelle, DD-105): designed at the end, after the touchscreen screens are built.
 7. ~~**Icons and fonts**~~: decided 2026-11-30 (Jelle): every font and icon is free and open source, like the rest of the UI (DD-19). They are stored on the Pi, nothing loaded from the internet (S9.2), and their licence is on the DD-19 list (fonts: OFL-1.1 or Ubuntu-font-1.0 as added in DD-93, which covers egui's built-in fonts); a font or icon set with another licence needs a decision first.
 8. **New event types** `ADMIN_LOGIN`, `PIN_CHANGED` and `SOH_BASELINE_RESET`: added to the D2 `system_type` list ([database.md](database.md)) 2026-11-30. Still to do in the code: the list has a CHECK in the schema (DD-96), so adding them is a schema migration (DD-73), written with `api_server`.

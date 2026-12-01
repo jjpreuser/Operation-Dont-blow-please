@@ -14,6 +14,7 @@ pub mod colour;
 pub mod csv;
 pub mod db;
 pub mod detector;
+pub mod estimate;
 pub mod fan;
 pub mod faults;
 pub mod history;

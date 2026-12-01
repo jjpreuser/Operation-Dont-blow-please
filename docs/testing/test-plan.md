@@ -226,11 +226,13 @@ For the first checks with the real MCU (S5.8, S5.9 at L4), `uart-probe` (`bess-c
 | S8.9 | L1 | `bess-core/tests/display.rs` | Shown-state priority table; E-STOP kept while OFFLINE | L3, L5 |
 | S8.10 | L1 (logic) | `bess-core/tests/display.rs` | Table A names; sorted by severity then code; red banner only for critical faults | L3, L5 (screen) |
 | S8.11 | L1 | `bess-core/tests/display.rs` | Yellow and red at the card limits and from CONFIG; invalid values never coloured | L5 |
+| S8.13 | L1 | `bess-core/src/estimate.rs` | Time to full and to empty match the soh.md §4 formula; hidden below 0.2 A and shown from 0.2 A either way; nothing without SoC, current or capacity; hh:mm, capped at 99:59 | L3 (needs `bess-api`); SoH from D11 instead of 100 % |
 | S8.12 | L1 (logic) | `bess-core/tests/link.rs`, `bess-core/tests/display.rs` | OFFLINE 3 s after the last valid frame; values greyed; recovery | L3; "Monitor service restarting…" needs `bess-api` |
 | S10.1 | L1 (part) | `bess-core/src/db/mod.rs` | New file gets WAL and `synchronous=FULL` | Power-cut test (L3, L5) |
 | S10.2 | L1 | `bess-core/src/ring.rs` | Holds the last hour of 1 s samples; drops older ones after a gap | L3 (watch the writes) |
 | S10.3 | L1 | `bess-core/src/aggregate.rs`, `src/db/aggregates.rs`, `tests/runtime.rs` | 10-min alignment, min/avg/max, Ah and Wh, gaps and invalid values, restart merge | L3 replay |
 | S10.4 | L1 | `bess-core/src/db/aggregates.rs`, `src/db/maintenance.rs`, `src/wallclock.rs`, `tests/runtime.rs` | Daily record, DST days, catch-up of missed days, compaction only for days with a daily record | L3 |
+| S9.9, S9.10 | L1 (data) | `bess-core/src/db/events.rs` | The fault log (FAULT and WARNING) and the event log (SYSTEM) read back newest first, with the values at report, cleared time, `from` and a row limit; the raise time of each open fault | Filters and sorting are on the screen (`bess-display/src/ui/faults.rs`), checked by eye; L3 through `api_server` |
 | S10.5 | L1 | `bess-core/src/db/events.rs`, `tests/detector.rs`, `tests/runtime.rs` | Faults and events stored with their values; the size guard never deletes events | L3 (time the write) |
 | S10.6 | L1 | `bess-core/tests/detector.rs`, `src/db/snapshots.rs` | ±60 s snapshot; overlap extends it; short before-part just after start-up | L3 |
 | S10.7 | L1 (part) | `bess-core/src/db/aggregates.rs` | 10-min rows kept at least 30 days | L3 run with an advanced clock |
@@ -240,4 +242,4 @@ For the first checks with the real MCU (S5.8, S5.9 at L4), `uart-probe` (`bess-c
 | S10.10 | L1 | `bess-core/src/wallclock.rs`, `tests/runtime.rs` | UTC ISO text format, local time, nothing timestamped without a valid clock | `clock_manager` (chrony, RTC, DD-79) and the queue for events from before the clock is valid (DD-31), not written yet; then L3 (shown in local time) |
 | S10.17 | L1 | `bess-core/tests/runtime.rs` | `clean`, `crash` and `power loss` told apart at start-up | L3, L5 (resume within 60 s) |
 
-No code yet, so no tests: S6.6 (E12), S8.13, S9 (dashboard; the data for the S9.6–S9.8 graphs is read by `history` and `db/history.rs`, tested under S10.11), S10.9 (SoH), S10.12, S10.14 to S10.16 (download, backups, upload, clock) and the display screens of S8.1 to S8.7.
+No code yet, so no tests: S6.6 (E12), S9 (the laptop dashboard; the data for the S9.6–S9.8 graphs is read by `history` and `db/history.rs`, tested under S10.11), S10.9 (SoH), S10.12, S10.14 to S10.16 (download, backups, upload, clock). The touchscreen pages of D14 (S8.1 to S8.7 and the S9 pages on the touchscreen) are drawn by `bess-display/src/ui/` with the preview's data; their L1 tests cover the helpers (today's Ah / Wh, axis ticks, local midnight, the screenshot PNG writer); the screens themselves are checked by eye with `--screenshots` until L5 on the Pi.
