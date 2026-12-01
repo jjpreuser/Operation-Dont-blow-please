@@ -63,8 +63,9 @@ cargo run -p bess-display -- --screenshots DIR  # a PNG of every page in DIR, th
 The screen follows the D14 mockup (`docs/design/mockups/screen-layout.html`)
 with the core's real data: the live state, the ring buffer and the database
 (graphs, fault log, event log, usage totals). What the core does not have yet
-says so on the page (D14 §4): SoH, fan speeds, clock status, IP address,
-backups and the parser's error counters. Admin opens with PIN 0000 (DD-105);
+says so on the page (D14 §4): SoH, fan speeds and backups. The link
+counters, the clock status (chrony and the RTC, which a PC has neither of,
+so it says "not valid" there) and the IP addresses are real (DD-107). Admin opens with PIN 0000 (DD-105);
 the PIN, the session and the actions belong to `api_server`, so until then the
 PIN lives in memory and the actions that need the API say so instead of acting.
 Export CSV to USB writes to `exports/`, which stands in for the stick.
@@ -88,7 +89,8 @@ cargo run --release -p bess-core -- [--db PATH] [--serial DEVICE]
 
 Defaults: database `/var/lib/bess/bess.db`, MCU UART `/dev/ttyAMA0`
 (raw 115200 8N1, wiring in [`pi-pinout.md`](../docs/design/pi-pinout.md)).
-It stops cleanly on SIGTERM or Ctrl-C. The systemd units, the settings file
+It stops cleanly on SIGTERM or Ctrl-C, and logs each change of the clock
+state (NTP, RTC, not valid; DD-79) to stderr. The systemd units, the settings file
 and the web dashboard are not written yet.
 
 **UART probe** (bring-up on the Pi, [`pi-bringup.md`](../docs/testing/pi-bringup.md)):

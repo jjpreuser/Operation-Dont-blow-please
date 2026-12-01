@@ -17,6 +17,7 @@ use bess_core::wallclock::add_ms;
 use bess_core::writer::{self, DEFAULT_SOFT_LIMIT_BYTES, DbCommand, WriterSettings};
 use common::{BOOT1, amsterdam, bits, telemetry_frame, ts};
 use protocol::messages::{AckStatus, FaultBits, McuState, Message, Validity};
+use protocol::parser::ParserStats;
 use protocol::reference;
 use protocol::sim::SimMcu;
 use std::path::PathBuf;
@@ -71,6 +72,8 @@ struct Bench {
     t0: Instant,
     live: watch::Receiver<LiveState>,
     link: watch::Receiver<LinkView>,
+    parser: watch::Receiver<ParserStats>,
+    frames_lost: watch::Receiver<u64>,
     stop: oneshot::Sender<()>,
     core: JoinHandle<Summary>,
     writer: std::thread::JoinHandle<Store>,
@@ -135,6 +138,7 @@ impl Bench {
         });
         let core = Core::new(amsterdam(), FaultBits(0), None);
         let (live, link_rx) = (core.live(), core.link());
+        let (parser, frames_lost) = (core.parser_stats(), core.frames_lost());
         let (stop, stop_rx) = oneshot::channel();
         let core = tokio::spawn(core.run(link, db, clock, async {
             let _ = stop_rx.await;
@@ -149,6 +153,8 @@ impl Bench {
             t0,
             live,
             link: link_rx,
+            parser,
+            frames_lost,
             stop,
             core,
             writer,
@@ -450,9 +456,34 @@ async fn lost_frames_are_counted_and_logged() {
         let _ = b.mcu().telemetry();
     }
     b.run(6, 8).await;
+    // Shown while the core runs (System, Service; S9.11).
+    assert_eq!(*b.frames_lost.borrow(), 3);
     let d = b.finish().await;
     assert_eq!(d.summary.frames_lost, 3);
     assert_eq!(d.details(SystemType::FramesLost), vec!["3 frames lost"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn parser_counters_are_published_while_running() {
+    let b = Bench::start("2026-11-24T10:00:00Z", true);
+    b.run(0, 3).await;
+    let clean = *b.parser.borrow();
+    assert!(clean.frames >= 4, "{clean:?}");
+    assert_eq!(clean.errors(), 0);
+    // A frame with one payload bit flipped: a CRC error, then garbage.
+    let mut bad = b.mcu().telemetry();
+    bad[10] ^= 0x01;
+    b.to_core.send(bad).await.unwrap();
+    b.to_core.send(b"noise".to_vec()).await.unwrap();
+    b.run(4, 5).await;
+    let now = *b.parser.borrow();
+    assert_eq!(now.crc_errors, 1);
+    assert!(now.discarded_bytes >= 5, "{now:?}");
+    assert!(now.frames >= clean.frames + 2, "{now:?}");
+    // The watch holds what the core ends with.
+    let parser = b.parser.clone();
+    let d = b.finish().await;
+    assert_eq!(d.summary.parser, *parser.borrow());
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,6 +1,6 @@
 //! System (D14 §3.5; S9.11, S10.12): a read-only list in sections, two
-//! columns. What the core does not have yet (D14 §4: clock status, IP,
-//! backups, the parser's error counters) says so.
+//! columns. What the core does not have yet (D14 §4: the state of health,
+//! backups) says so.
 
 use super::Ctx;
 use super::kit::Kit;
@@ -101,7 +101,15 @@ pub fn show(k: &Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>) -> f32 {
     let link = [
         kv("State", ctx.live.link.to_string()),
         kv("Outages since start", ctx.link.outages.to_string()),
-        kv("Frames lost, CRC errors", "not served yet".to_owned()),
+        kv("Lost · CRC · framing errors", {
+            let p = ctx.status.parser;
+            format!(
+                "{} · {} · {}",
+                ctx.status.frames_lost,
+                p.crc_errors,
+                p.errors() - p.crc_errors
+            )
+        }),
     ];
 
     let now = ctx.now;
@@ -175,8 +183,8 @@ pub fn show(k: &Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>) -> f32 {
                 up / 60 % 60
             ),
         ),
-        kv("Clock", "PC clock (clock_manager not written)".to_owned()),
-        kv("IP address", "not read yet".to_owned()),
+        kv("Clock", ctx.clock_line()),
+        kv("IP address", ctx.network_line()),
     ];
 
     let mut left = 0.0;

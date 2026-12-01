@@ -44,6 +44,8 @@ const PREVIEW_ZOOM: f32 = 0.75;
 const DEMO_WIDTH: f32 = 520.0;
 /// How often the panel re-reads the database row counts.
 const COUNTS_EVERY: Duration = Duration::from_secs(2);
+/// How often the network addresses are read again (System, Service).
+const NETWORK_EVERY: Duration = Duration::from_secs(10);
 
 /// The export section of the demo panel.
 struct ExportPanel {
@@ -105,6 +107,8 @@ struct App {
     screen: ui::Screen,
     stored: data::Stored,
     started: Instant,
+    /// The network addresses and when they were read.
+    network: Option<(Instant, Result<Vec<bess_core::net::Address>, String>)>,
     demo: bool,
     shots: Option<shots::Shots>,
 }
@@ -146,6 +150,7 @@ impl App {
             screen: ui::Screen::new(),
             stored,
             started: Instant::now(),
+            network: None,
             demo,
             shots: shots.map(shots::Shots::new),
         }
@@ -336,6 +341,20 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let live = self.preview.live.borrow().clone();
         let link = self.preview.link.borrow().clone();
+        if self
+            .network
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() > NETWORK_EVERY)
+        {
+            let read = bess_core::net::addresses().map_err(|e| e.to_string());
+            self.network = Some((Instant::now(), read));
+        }
+        let status = ui::Status {
+            parser: *self.preview.parser.borrow(),
+            frames_lost: *self.preview.frames_lost.borrow(),
+            clock: self.preview.clock.borrow().clone(),
+            network: self.network.as_ref().map(|(_, n)| n.clone()),
+        };
         if self.demo {
             egui::Panel::right("demo")
                 .resizable(false)
@@ -356,6 +375,7 @@ impl eframe::App for App {
                 let mut ctx = ui::Ctx {
                     live: &live,
                     link: &link,
+                    status: &status,
                     now: jiff::Timestamp::now(),
                     stored: &mut self.stored,
                     export: &self.export.sources,

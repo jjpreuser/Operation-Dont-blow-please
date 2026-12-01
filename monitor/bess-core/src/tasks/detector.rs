@@ -8,16 +8,18 @@
 //! frame before (DD-37); so does a gap in the broadcast if it fell behind.
 //! Its timer completes a snapshot when no samples come. Writes go to
 //! `db_writer`; a completed snapshot is reported to `maintenance` for the
-//! size guard (D3 §4). At shutdown the open snapshot is written with what
+//! size guard (D3 §4). The lost-frame count goes on a `watch` for System
+//! and Service (DD-66, S9.11). At shutdown the open snapshot is written with what
 //! it has.
 
 use super::hub::{McuFrame, SharedRing, now, send_db, sleep_until};
+use super::uart::publish;
 use crate::detector::{EventDetector, Frame, Write};
 use crate::writer::DbCommand;
 use protocol::messages::FaultBits;
 use std::time::Instant;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 /// The `event_detector` task's logic around [`EventDetector`].
 #[derive(Debug)]
@@ -107,6 +109,8 @@ pub struct DetectorIo {
     pub db: std::sync::mpsc::Sender<DbCommand>,
     /// "A snapshot is complete" to `maintenance`.
     pub snapshot_done: mpsc::Sender<()>,
+    /// Frames lost since core start (DD-66).
+    pub frames_lost: watch::Sender<u64>,
 }
 
 /// Runs the task until the broadcast closes; returns the lost-frame count.
@@ -125,6 +129,7 @@ pub async fn run(mut task: DetectorTask, mut io: DetectorIo) -> u64 {
             () = sleep_until(task.next_deadline()) => task.poll(now()),
         };
         deliver(writes, &io).await;
+        publish(&io.frames_lost, task.frames_lost_total());
     }
     let writes = task.flush();
     deliver(writes, &io).await;

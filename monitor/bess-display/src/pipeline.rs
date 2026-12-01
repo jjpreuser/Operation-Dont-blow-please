@@ -3,7 +3,8 @@
 //! [`link_pair`] instead of a serial port.
 //!
 //! The screen reads the core's live-state `watch`, as `api_server` will
-//! (DD-14). The core writes a real database through the real `db_writer`
+//! (DD-14), and its link counters; `clock_manager` runs beside the core,
+//! as in `bess-core`, and reads chrony and the RTC (on a PC: neither). The core writes a real database through the real `db_writer`
 //! thread, opened with the same start-up steps as `bess-core` (D5 §1), so
 //! the demo panel can export what is stored (S10.11). On the way a thread
 //! keeps the newest events for the demo panel, with the text the core logs.
@@ -11,6 +12,7 @@
 //! `SHUTDOWN` are written.
 
 use crate::sim::DemoMcu;
+use bess_core::clock::ClockStatus;
 use bess_core::db::Store;
 use bess_core::detector::Write;
 use bess_core::link::LinkView;
@@ -22,6 +24,7 @@ use bess_core::tasks::hub::{self, SharedRing};
 use bess_core::writer::{self, DEFAULT_SOFT_LIMIT_BYTES, DbCommand, WriterSettings};
 use jiff::tz::TimeZone;
 use protocol::messages::FaultBits;
+use protocol::parser::ParserStats;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
@@ -44,6 +47,12 @@ pub struct Preview {
     pub mcu: Arc<Mutex<DemoMcu>>,
     pub live: watch::Receiver<LiveState>,
     pub link: watch::Receiver<LinkView>,
+    /// The frame parser counters (S5.9).
+    pub parser: watch::Receiver<ParserStats>,
+    /// Frames lost since core start (DD-66).
+    pub frames_lost: watch::Receiver<u64>,
+    /// From `clock_manager` (DD-79).
+    pub clock: watch::Receiver<ClockStatus>,
     /// Newest first: seconds since start and the event text.
     pub events: Arc<Mutex<VecDeque<(f64, String)>>>,
     /// The core's 1 h ring buffer.
@@ -111,6 +120,8 @@ pub fn start(db: Option<PathBuf>) -> Preview {
     let (link, end) = link_pair();
     let core = Core::new(tz, startup.open_faults, startup.last_firmware);
     let (live, link_rx, ring) = (core.live(), core.link(), core.ring());
+    let (parser, frames_lost) = (core.parser_stats(), core.frames_lost());
+    let clock = bess_core::tasks::clock::spawn(Arc::new(bess_core::clock::read));
     let (stop, stopped) = oneshot::channel();
     let core = tokio::spawn(core.run(link, db_queue, Arc::new(interim_clock), async {
         let _ = stopped.await;
@@ -120,6 +131,9 @@ pub fn start(db: Option<PathBuf>) -> Preview {
         mcu,
         live,
         link: link_rx,
+        parser,
+        frames_lost,
+        clock,
         events,
         ring,
         db,
