@@ -268,9 +268,9 @@ Everything the pages show, where it comes from, and whether the core has it toda
 | Fault log, event log | Faults | – | `event` table, filter and sort | yes: `Store::events` (filter and sort on the screen) |
 | Fault detail + snapshot | Faults | – | `event`, `snapshot_sample` | yes: `Store::events`, `Store::snapshot_rows` |
 | Versions, CONFIG, limits | System, Service | – | live: `firmware`, `capacity_ah`; `mcu_config` | partly: firmware and capacity only |
-| Uptime, clock status, IP | System, Service | – | core, `clock_manager` | **no**: `clock_manager` not written |
+| Uptime, clock status, IP | System, Service | – | core, `clock_manager`, `bess_core::net` | yes (DD-107): clock state, chrony, RTC and valid since; addresses per interface |
 | DB size, last backup | System, Admin | – | file size, `event` | **no**: backups not written |
-| Link counters | System, Service | – | parser counters, `frames_lost_total` | in memory only, not served (C4 / block 4 note) |
+| Link counters | System, Service | – | parser counters, `frames_lost_total` | yes (DD-107): a `watch` each, in memory from core start |
 | PIN state (tries, lock) | Admin | – | `setting` table | **no**: `api_server` |
 
 ## 5. What the API needs (input for `api_server`)

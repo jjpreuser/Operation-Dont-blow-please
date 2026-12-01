@@ -4,6 +4,8 @@
 //! a crash left open, read the open faults and the last firmware, start
 //! `db_writer`, log `STARTUP` and `LOG_GAP` (DD-30), open the MCU UART and
 //! run the core until SIGTERM or Ctrl-C, then shut down cleanly.
+//! `clock_manager` runs beside it and logs each change of the clock
+//! state (DD-79) to stderr, the journal.
 //!
 //! ```text
 //! bess-core [--db PATH] [--serial DEVICE]
@@ -11,8 +13,10 @@
 //!
 //! Defaults: `/var/lib/bess/bess.db` and `/dev/ttyAMA0` (DD-88).
 
+use bess_core::clock::{ClockState, ClockStatus};
 use bess_core::db::Store;
 use bess_core::runtime::{self, Core, interim_clock, link_pair, startup_events};
+use bess_core::tasks::clock as clock_manager;
 use bess_core::writer::{self, DEFAULT_SOFT_LIMIT_BYTES, DbCommand, WriterSettings};
 use jiff::tz::TimeZone;
 use std::path::PathBuf;
@@ -99,7 +103,13 @@ fn start() -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let summary = rt.block_on(core.run(link, db.clone(), Arc::new(interim_clock), stop_signal()));
+    let summary = rt.block_on(async {
+        tokio::spawn(log_clock(clock_manager::spawn(Arc::new(
+            bess_core::clock::read,
+        ))));
+        core.run(link, db.clone(), Arc::new(interim_clock), stop_signal())
+            .await
+    });
     eprintln!(
         "bess-core: stopped; link {}, {} frames lost, parser {:?}",
         summary.link, summary.frames_lost, summary.parser
@@ -124,6 +134,18 @@ fn open_port(path: &std::path::Path) -> Result<std::fs::File, String> {
         "{}: the MCU UART is only supported on the Pi (Linux); use the tests or bess-display for a simulated MCU",
         path.display()
     ))
+}
+
+/// Logs each change of the clock state until the core stops.
+async fn log_clock(mut status: tokio::sync::watch::Receiver<ClockStatus>) {
+    let mut last: Option<ClockState> = None;
+    while status.changed().await.is_ok() {
+        let state = status.borrow_and_update().state;
+        if last != Some(state) {
+            eprintln!("bess-core: clock {state}");
+            last = Some(state);
+        }
+    }
 }
 
 /// SIGTERM (systemd stop) or Ctrl-C.

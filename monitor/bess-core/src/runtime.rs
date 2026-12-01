@@ -172,8 +172,8 @@ pub struct Summary {
 }
 
 /// The core before it runs: what it got from the database at start-up,
-/// the two `watch`es other parts read (the live state for `api_server`,
-/// DD-14; the link) and the ring buffer.
+/// the `watch`es other parts read (the live state for `api_server`,
+/// DD-14; the link; the link counters) and the ring buffer.
 #[derive(Debug)]
 pub struct Core {
     tz: TimeZone,
@@ -181,6 +181,8 @@ pub struct Core {
     last_firmware: Option<FirmwareVersion>,
     live: watch::Sender<LiveState>,
     link: watch::Sender<LinkView>,
+    parser: watch::Sender<ParserStats>,
+    frames_lost: watch::Sender<u64>,
     ring: SharedRing,
 }
 
@@ -201,6 +203,8 @@ impl Core {
             last_firmware,
             live: watch::channel(live::initial()).0,
             link: watch::channel(LinkView::default()).0,
+            parser: watch::channel(ParserStats::default()).0,
+            frames_lost: watch::channel(0).0,
             ring: SharedRing::new(),
         }
     }
@@ -215,6 +219,19 @@ impl Core {
     #[must_use]
     pub fn link(&self) -> watch::Receiver<LinkView> {
         self.link.subscribe()
+    }
+
+    /// The frame parser counters since core start (S5.9): frames, CRC,
+    /// length, version and unknown-id errors, skipped bytes.
+    #[must_use]
+    pub fn parser_stats(&self) -> watch::Receiver<ParserStats> {
+        self.parser.subscribe()
+    }
+
+    /// Frames lost since core start, from the sequence numbers (DD-66).
+    #[must_use]
+    pub fn frames_lost(&self) -> watch::Receiver<u64> {
+        self.frames_lost.subscribe()
     }
 
     /// The 1 h ring buffer the tasks fill, for the last-hour graphs and CSV
@@ -232,6 +249,10 @@ impl Core {
     ///
     /// If one of the tasks panicked (in the Pi build a panic aborts the
     /// process instead, DD-17).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the one place that wires every D1 task and its channels, in order"
+    )]
     pub async fn run<S>(
         self,
         link: Link,
@@ -273,6 +294,7 @@ impl Core {
             frames: frames.subscribe(),
             db: db.clone(),
             snapshot_done,
+            frames_lost: self.frames_lost,
         };
         let maint_io = MaintenanceIo {
             snapshot_done: snapshot_rx,
@@ -322,6 +344,7 @@ impl Core {
             link.from_mcu,
             rx_frames,
             clock.clone(),
+            self.parser,
             shutdown,
         )
         .await;

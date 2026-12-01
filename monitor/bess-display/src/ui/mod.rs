@@ -15,9 +15,11 @@ mod system;
 
 use crate::data::Stored;
 use crate::export::Sources;
+use bess_core::clock::{ClockState, ClockStatus};
 use bess_core::faults::Severity;
 use bess_core::link::LinkView;
 use bess_core::live::{LiveState, Values};
+use bess_core::net::Address;
 use bess_core::sample::Sample;
 use bess_core::state::ShownState;
 use eframe::egui::{
@@ -27,6 +29,7 @@ use eframe::egui::{
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use kit::{Icon, Kit, Look};
+use protocol::parser::ParserStats;
 use std::time::{Duration, Instant};
 
 /// The screen in pixels: the Touch Display 2 turned 90° (DD-89, DD-105).
@@ -50,10 +53,25 @@ pub enum Page {
     Admin,
 }
 
+/// What System and Service show beside the live state (D14 §3.5, §3.6):
+/// the link counters, the clock and the network.
+#[derive(Debug, Clone, Default)]
+pub struct Status {
+    /// The frame parser counters since core start (S5.9).
+    pub parser: ParserStats,
+    /// Frames lost since core start (DD-66).
+    pub frames_lost: u64,
+    pub clock: ClockStatus,
+    /// The addresses, or why they could not be read; `None` before the
+    /// first look.
+    pub network: Option<Result<Vec<Address>, String>>,
+}
+
 /// Everything a page reads in one frame.
 pub struct Ctx<'a> {
     pub live: &'a LiveState,
     pub link: &'a LinkView,
+    pub status: &'a Status,
     pub now: Timestamp,
     pub stored: &'a mut Stored,
     pub export: &'a Sources,
@@ -117,6 +135,35 @@ impl Ctx<'_> {
     /// Local time as text with a jiff strftime format.
     pub fn local(&self, ts: Timestamp, format: &str) -> String {
         local(self.stored.tz(), ts, format)
+    }
+
+    /// The clock in one line (DD-79): its source and since when it is
+    /// valid.
+    pub fn clock_line(&self) -> String {
+        let c = &self.status.clock;
+        if c.checked.is_none() {
+            return "--".to_owned();
+        }
+        let since = c.valid_since.map_or_else(String::new, |t| {
+            format!(" · valid since {}", self.local(t, "%-d %b %H:%M"))
+        });
+        match c.state {
+            ClockState::NtpSynced => {
+                let source = c.reading.chrony.as_ref().map_or("", |c| c.source.as_str());
+                format!("NTP ({source}){since}")
+            }
+            ClockState::RtcValid => format!("RTC{since}"),
+            ClockState::Invalid => "not valid: no NTP sync, no RTC".to_owned(),
+        }
+    }
+
+    /// The addresses in one line, or why there are none.
+    pub fn network_line(&self) -> String {
+        match &self.status.network {
+            None => "--".to_owned(),
+            Some(Ok(addresses)) => bess_core::net::summary(addresses),
+            Some(Err(e)) => format!("not read: {e}"),
+        }
     }
 }
 

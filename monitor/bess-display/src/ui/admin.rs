@@ -516,11 +516,23 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
         || "--".to_owned(),
         |i| format!("boot {} · revision {}", i.boot_counter, i.config_revision),
     );
+    let p = ctx.status.parser;
     let link = [
         kv("State", ctx.live.link.to_string()),
         kv("Outages since start", ctx.link.outages.to_string()),
         kv("CONFIG identity", identity.clone()),
-        kv("Error counters", "not served yet".to_owned()),
+        kv(
+            "Frames received · lost",
+            format!("{} · {}", p.frames, ctx.status.frames_lost),
+        ),
+        kv(
+            "Errors CRC · length · version · id",
+            format!(
+                "{} · {} · {} · {}",
+                p.crc_errors, p.length_errors, p.version_errors, p.unknown_id
+            ),
+        ),
+        kv("Bytes skipped (resync)", p.discarded_bytes.to_string()),
     ];
     let fan = ctx.live.fan;
     let fans = [
@@ -535,11 +547,43 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
         kv("Fan 1", "rpm not read yet (D10)".to_owned()),
         kv("Fan 2", "rpm not read yet (D10)".to_owned()),
     ];
+    let c = &ctx.status.clock;
+    let ntp = match &c.reading.chrony {
+        _ if c.checked.is_none() => "--".to_owned(),
+        None => "chrony not running".to_owned(),
+        Some(n) => {
+            let last = n.last_sync.map_or_else(String::new, |t| {
+                format!(" · last {}", ctx.local(t, "%-d %b %H:%M"))
+            });
+            if n.synced {
+                format!("{}{last} · offset {:.1} ms", n.source, n.offset_s * 1000.0)
+            } else {
+                format!("not synced{last}")
+            }
+        }
+    };
     let clock = [
         kv("System time", ctx.local(ctx.now, "%a %-d %b %H:%M:%S")),
-        kv("Clock", "PC clock (clock_manager not written)".to_owned()),
+        kv("Clock", ctx.clock_line()),
+        kv("NTP (chrony)", ntp),
+        kv(
+            "RTC",
+            match c.reading.rtc {
+                _ if c.checked.is_none() => "--".to_owned(),
+                None => "not readable".to_owned(),
+                Some(t) => ctx.local(t, "%a %-d %b %H:%M:%S"),
+            },
+        ),
+        // DD-107: the status does not gate the timestamps yet.
+        kv(
+            "Timestamps",
+            "system clock (interim rule, DD-99)".to_owned(),
+        ),
     ];
-    let network = [kv("Interfaces", "not read yet".to_owned())];
+    let network = match &ctx.status.network {
+        Some(Ok(a)) if !a.is_empty() => bess_core::net::per_interface(a),
+        _ => vec![kv("Interfaces", ctx.network_line())],
+    };
     let mut left = 0.0;
     for (title, rows) in [
         ("Link", &link[..]),
