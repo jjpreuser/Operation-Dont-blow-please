@@ -1,6 +1,6 @@
 # Pi review of the UART interface draft V2
 
-Status: **In review 2026-10-29** in the Pi team, then sent to firmware. Drafted 2026-10-28; extended 2026-10-29 (§1 rewritten for D11, §3 extended, §4–§6 added). The version to send is [firmware-questions.md](firmware-questions.md) (2026-12-02): the same points plus the open firmware points of D9, D10 and the test plan, as numbered questions Q1–Q23 grouped by topic, without internal names; this file keeps the reasons with the DD references.
+Status: **In review 2026-10-29** in the Pi team, then sent to firmware. Drafted 2026-10-28; extended 2026-10-29 (§1 rewritten for D11, §3 extended, §4–§6 added).
 
 From: Pi software. To: firmware (MCU STM32G071RB). About: [STM32_Pi_UART_Interface_Draft_V2.docx](../../Research/STM32_Pi_UART_Interface_Draft_V2.docx), protocol 0x03.
 
