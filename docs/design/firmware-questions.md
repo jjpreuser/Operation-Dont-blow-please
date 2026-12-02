@@ -1,6 +1,6 @@
-# Questions for the firmware team
+# Questions for MJ
 
-From: Jelle, Pi software. To: BMS firmware team (MCU STM32G071RB). Date: 2026-12-02.
+From: Jelle, Pi software. To: MJ (MCU STM32G071RB). Date: 2026-12-02.
 About: the MCU ↔ Pi UART interface draft V2 (protocol 0x03). Section numbers (§) in this document refer to that draft.
 
 I build the Pi software on draft V2 exactly as written. The questions below are the problems and open points I found in it. Each one says why I ask and what I propose. For most of them a short answer is enough: "agree", or your alternative. Please answer per question number.
