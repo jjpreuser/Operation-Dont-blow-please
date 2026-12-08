@@ -24,7 +24,7 @@ use crate::sample::Sample;
 use crate::signals::Signals;
 use crate::writer::DbCommand;
 use jiff::Timestamp;
-use protocol::config::FirmwareVersion;
+use protocol::config::{Config, FirmwareVersion};
 use protocol::messages::{AckStatus, Message, Telemetry};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -56,6 +56,13 @@ impl LinkTask {
         LinkTask {
             sup: LinkSupervisor::new(now).with_last_firmware(last_firmware),
         }
+    }
+
+    /// Expo 3 only (DD-109): see [`LinkSupervisor::with_fallback_config`].
+    #[must_use]
+    pub fn with_fallback_config(mut self, config: Config, after: Duration) -> LinkTask {
+        self.sup = self.sup.with_fallback_config(config, after);
+        self
     }
 
     #[must_use]
@@ -203,6 +210,18 @@ impl LinkTask {
                     event,
                 ]
             }
+            LinkEvent::ConfigFallback(config) => vec![DbCommand::Event(NewEvent {
+                identity: Some(config.identity()),
+                ..NewEvent::system(
+                    utc,
+                    SystemType::ConfigAccepted,
+                    Some(format!(
+                        "FALLBACK: no CONFIG from the MCU; built-in V3 example for boot {} \
+                         revision {} (Expo 3, DD-109)",
+                        config.boot_counter, config.config_revision
+                    )),
+                )
+            })],
             LinkEvent::ConfigRejected { config, rejection } => {
                 let event = DbCommand::Event(NewEvent {
                     firmware: Some(config.firmware),
@@ -282,5 +301,59 @@ async fn publish(task: &LinkTask, step: LinkStep, io: &LinkIo) {
     }
     if let Some(frame) = step.frame {
         let _ = io.frames.send(frame);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LinkTask, RxFrame};
+    use crate::db::SystemType;
+    use crate::link::{LinkState, expo_fallback_config};
+    use crate::writer::DbCommand;
+    use jiff::Timestamp;
+    use protocol::messages::{Message, TELEMETRY_LEN, Telemetry};
+    use std::time::{Duration, Instant};
+
+    fn telemetry(at: Instant, utc: Timestamp) -> RxFrame {
+        let mut t = Telemetry::from_bytes(&[0; TELEMETRY_LEN]);
+        t.boot_counter = 1;
+        t.config_revision = 2;
+        RxFrame {
+            at,
+            utc: Some(utc),
+            sequence: 0,
+            message: Some(Message::Telemetry(t)),
+        }
+    }
+
+    /// Expo 3 (DD-109): the fallback is logged as `CONFIG_ACCEPTED` with a
+    /// FALLBACK detail and is not stored in `mcu_config`, since the MCU
+    /// never sent it.
+    #[test]
+    fn fallback_logs_one_marked_event_and_no_mcu_config_row() {
+        let t0 = Instant::now();
+        let utc = Timestamp::from_second(1_800_000_000).unwrap();
+        let mut task = LinkTask::new(t0, None)
+            .with_fallback_config(expo_fallback_config(), Duration::from_secs(5));
+        let mut db = Vec::new();
+        for s in 0..=5 {
+            let at = t0 + Duration::from_secs(s);
+            db.extend(task.on_frame(&telemetry(at, utc), None).db);
+            db.extend(task.poll(at, Some(utc)).db);
+        }
+        assert_eq!(task.view().state, LinkState::Online);
+        assert!(!db.iter().any(|c| matches!(c, DbCommand::McuConfig { .. })));
+        let accepted: Vec<_> = db
+            .iter()
+            .filter_map(|c| match c {
+                DbCommand::Event(e) if e.system_type == Some(SystemType::ConfigAccepted) => {
+                    e.detail.as_deref()
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(accepted.len(), 1);
+        assert!(accepted[0].starts_with("FALLBACK"), "{}", accepted[0]);
+        assert!(accepted[0].contains("boot 1 revision 2"), "{}", accepted[0]);
     }
 }

@@ -11,12 +11,17 @@
 //!
 //! ```text
 //! bess-display [--kiosk] [--data DIR] [--screenshots DIR] [--serial DEVICE] [--demo]
+//!              [--fallback-config]
 //! ```
 //!
 //! Expo 3 build (DD-109, branch `expo/expo-3`): `--serial DEVICE` runs the
 //! core on the real MCU UART (for example `/dev/ttyAMA0` on the Pi, Linux
 //! only) instead of the demo MCU, without the demo panel; `--demo` marks
-//! every page "Demo – simulated values", for the NUCLEO's simulated AFE data.
+//! every page "Demo – simulated values", for the NUCLEO's simulated AFE data;
+//! `--fallback-config` (with `--serial` only) installs the UART draft V3
+//! example CONFIG when the MCU answers no `CONFIG_REQUEST` within 5 s, so
+//! the link goes ONLINE on TELEMETRY alone (a workaround until the MCU
+//! sends CONFIG).
 //!
 //! `--kiosk` runs full-screen at 1:1 without the demo controls, as on the
 //! Pi. `--screenshots` shows every page in turn at 1:1, saves each as a PNG
@@ -153,6 +158,8 @@ struct Launch<'a> {
     demo_label: bool,
     /// The MCU UART (`--serial`); `None` = the demo MCU.
     port: Option<std::fs::File>,
+    /// The Expo 3 fallback CONFIG (`--fallback-config`).
+    fallback: bool,
     data: &'a std::path::Path,
     shots: Option<PathBuf>,
 }
@@ -163,6 +170,7 @@ impl App {
             demo,
             demo_label,
             port,
+            fallback,
             data,
             shots,
         } = launch;
@@ -175,7 +183,7 @@ impl App {
             let _entered = runtime.enter();
             let db = Some(data.join("bess.db"));
             match port {
-                Some(port) => pipeline::start_serial(db, port),
+                Some(port) => pipeline::start_serial(db, port, fallback),
                 None => pipeline::start(db),
             }
         };
@@ -473,10 +481,10 @@ struct Args {
     data: PathBuf,
     serial: Option<PathBuf>,
     demo_label: bool,
+    fallback: bool,
 }
 
-const USAGE: &str =
-    "usage: bess-display [--kiosk] [--data DIR] [--screenshots DIR] [--serial DEVICE] [--demo]";
+const USAGE: &str = "usage: bess-display [--kiosk] [--data DIR] [--screenshots DIR]                      [--serial DEVICE] [--demo] [--fallback-config]";
 
 /// Reads the arguments after the program name.
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -486,6 +494,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         data: std::env::temp_dir().join("bess-display-preview"),
         serial: None,
         demo_label: false,
+        fallback: false,
     };
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -498,11 +507,15 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 args.serial = Some(it.next().ok_or("--serial needs a device")?.into());
             }
             "--demo" => args.demo_label = true,
+            "--fallback-config" => args.fallback = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
     if args.serial.is_some() && args.shots.is_some() {
         return Err("--screenshots needs the demo MCU, not --serial".into());
+    }
+    if args.fallback && args.serial.is_none() {
+        return Err("--fallback-config needs --serial: the demo MCU sends its CONFIG".into());
     }
     Ok(args)
 }
@@ -558,6 +571,7 @@ fn main() -> eframe::Result {
                 demo,
                 demo_label: args.demo_label,
                 port,
+                fallback: args.fallback,
                 data: &args.data,
                 shots,
             })))
@@ -594,5 +608,14 @@ mod tests {
         let both = parse(&["--serial", "/dev/ttyAMA0", "--screenshots", "shots"]);
         assert!(both.unwrap_err().contains("--screenshots"));
         assert!(parse(&["--nonsense"]).is_err());
+    }
+
+    #[test]
+    fn fallback_config_is_off_by_default_and_needs_serial() {
+        assert!(!parse(&["--serial", "/dev/ttyAMA0"]).unwrap().fallback);
+        let expo = parse(&["--serial", "/dev/ttyAMA0", "--demo", "--fallback-config"]).unwrap();
+        assert!(expo.fallback && expo.demo_label);
+        let alone = parse(&["--fallback-config"]).unwrap_err();
+        assert!(alone.contains("needs --serial"), "{alone}");
     }
 }

@@ -115,7 +115,7 @@ Stop `bess-core` first.
 
 This branch is the Pi app for Expo 3 (DD-109): the NUCLEO-G071RB with
 simulated AFE data and one physical NTC. It is not merged into `development`.
-It differs from `development` in two ways:
+It differs from `development` in three ways:
 
 - CONFIG validation needs only NTC1 in `ntc_present_mask`, so the NUCLEO's
   CONFIG with mask 0x01 is accepted (production needs NTC1–3). NTC2–4 show
@@ -128,6 +128,19 @@ It differs from `development` in two ways:
 # on the Pi (Linux only): the screen on the NUCLEO's frames, full-screen,
 # every page marked "DEMO, simulated values"
 cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --data ~/bess-expo
+```
+
+- Workaround while the MCU does not answer `CONFIG_REQUEST` yet:
+  `--fallback-config` (with `--serial` only). After 5 s in `WAIT_CONFIG`
+  without an accepted CONFIG, the Pi installs the UART draft V3 §10 example
+  CONFIG itself, with `ntc_present_mask` 0x01 and the identity (boot counter,
+  revision) of the MCU's TELEMETRY, and goes ONLINE on TELEMETRY alone. It is
+  logged as `CONFIG_ACCEPTED` with the detail `FALLBACK: …` and not stored in
+  `mcu_config`. A real CONFIG from the MCU still replaces it; an MCU restart
+  drops it and the 5 s wait starts again.
+
+```sh
+cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --data ~/bess-expo
 ```
 
 `--serial` turns the demo panel off (the demo MCU is not connected) and

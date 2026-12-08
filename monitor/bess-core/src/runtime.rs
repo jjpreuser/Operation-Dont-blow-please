@@ -32,13 +32,14 @@ use crate::wallclock::utc_text;
 use crate::writer::DbCommand;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use protocol::config::FirmwareVersion;
+use protocol::config::{Config, FirmwareVersion};
 use protocol::messages::FaultBits;
 use protocol::parser::ParserStats;
 use std::future::Future;
 use std::io::{Read, Write};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 use tokio::sync::{broadcast, mpsc as tmpsc, watch};
 
 /// Bytes per read from the port: about 20 ms at 115200 baud.
@@ -192,6 +193,8 @@ pub struct Core {
     ring: SharedRing,
     /// Where the daily backups go and when the last one was made (DD-48).
     backup: Option<(BackupSettings, Option<Timestamp>)>,
+    /// Expo 3 fallback CONFIG and its wait (DD-109); `None` in production.
+    fallback: Option<(Config, Duration)>,
 }
 
 impl Core {
@@ -215,7 +218,18 @@ impl Core {
             frames_lost: watch::channel(0).0,
             ring: SharedRing::new(),
             backup: None,
+            fallback: None,
         }
+    }
+
+    /// Expo 3 only (DD-109): when the MCU sends no acceptable CONFIG
+    /// within `after` of `WAIT_CONFIG`, the link installs `config` (with
+    /// the telemetry identity) and goes ONLINE. See
+    /// [`LinkSupervisor::with_fallback_config`](crate::link::LinkSupervisor::with_fallback_config).
+    #[must_use]
+    pub fn with_fallback_config(mut self, config: Config, after: Duration) -> Core {
+        self.fallback = Some((config, after));
+        self
     }
 
     /// Turns on the daily backup (S10.14, DD-48): `settings` says where,
@@ -341,11 +355,11 @@ impl Core {
             db: db.clone(),
         };
 
-        let link_h = tokio::spawn(link_task::run(
-            LinkTask::new(start, self.last_firmware),
-            link_io,
-            clock.clone(),
-        ));
+        let mut link_logic = LinkTask::new(start, self.last_firmware);
+        if let Some((config, after)) = self.fallback {
+            link_logic = link_logic.with_fallback_config(config, after);
+        }
+        let link_h = tokio::spawn(link_task::run(link_logic, link_io, clock.clone()));
         let tx_h = tokio::spawn(uart::run_tx(
             UartTx::new(),
             from_link,
