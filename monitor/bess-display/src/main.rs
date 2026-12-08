@@ -56,9 +56,36 @@ struct ExportPanel {
     coarser: Option<Tier>,
     last: Option<Result<Exported, String>>,
     counts: Option<(Instant, Result<StoredCounts, String>)>,
+    /// The last database copy (S10.12).
+    copied: Option<Result<PathBuf, String>>,
 }
 
 impl ExportPanel {
+    /// The result of the last database copy; `Some(folder)` when "Open
+    /// folder" is clicked.
+    fn copy_result(&self, ui: &mut egui::Ui) -> Option<PathBuf> {
+        let mut open = None;
+        match &self.copied {
+            None => {}
+            Some(Err(error)) => {
+                ui.colored_label(egui::Color32::LIGHT_RED, error);
+            }
+            Some(Ok(path)) => {
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(format!("Database copied to {name}"));
+                    if ui.button("Open folder").clicked() {
+                        open = Some(self.sources.dir.clone());
+                    }
+                });
+            }
+        }
+        open
+    }
+
     /// The range, resolution and Excel format boxes.
     fn choices(&mut self, ui: &mut egui::Ui) {
         egui::ComboBox::from_label("range")
@@ -137,6 +164,7 @@ impl App {
             coarser: None,
             last: None,
             counts: None,
+            copied: None,
         };
         let stored = data::Stored::new(
             preview.db.clone(),
@@ -276,6 +304,10 @@ impl App {
             if ui.button("Export latest fault snapshot").clicked() {
                 e.last = Some(e.sources.export_latest_snapshot(now));
             }
+            // S10.12: the laptop's "Download database", as a file here.
+            if ui.button("Copy database").clicked() {
+                e.copied = Some(e.sources.copy_database(now));
+            }
         });
         let mut open = None;
         match &e.last {
@@ -309,6 +341,7 @@ impl App {
                 ui.label(format!("Nothing stored in that range yet: {hint}."));
             }
         }
+        open = open.or(e.copy_result(ui));
         if let Some(path) = open
             && let Err(error) = export::open_path(&path)
         {

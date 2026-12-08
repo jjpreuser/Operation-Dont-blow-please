@@ -10,7 +10,7 @@ publish.workspace = true
 if-addrs = "0.15.0"
 jiff = "1.0.2"
 protocol = { path = "../protocol" }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["backup", "bundled"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time", "signal"] }
 
 [lints]

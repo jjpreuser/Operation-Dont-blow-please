@@ -1,12 +1,13 @@
 //! System (D14 §3.5; S9.11, S10.12): a read-only list in sections, two
-//! columns. What the core does not have yet (D14 §4: the state of health,
-//! backups) says so.
+//! columns. What the core does not have yet (D14 §4: the state of health)
+//! says so.
 
 use super::Ctx;
 use super::kit::Kit;
-use bess_core::db::capacity_ah;
+use bess_core::db::{BackupStatus, capacity_ah};
 use bess_core::writer::DEFAULT_SOFT_LIMIT_BYTES;
 use eframe::egui::{Pos2, pos2};
+use jiff::tz::TimeZone;
 
 /// Draws the page; returns its height.
 #[expect(
@@ -158,7 +159,7 @@ pub fn show(k: &Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>) -> f32 {
                         ),
                     ),
                     kv("1 s data", "last hour (RAM)".to_owned()),
-                    kv("Last backup", "backups not written yet (DD-48)".to_owned()),
+                    kv("Last backup", backup_line(&tz, &u.backup)),
                     kv("Download database", "laptop only (S10.12)".to_owned()),
                 ],
             )
@@ -201,4 +202,50 @@ pub fn show(k: &Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>) -> f32 {
         right += k.section(pos2(rx, origin.y + right), cw, title, rows);
     }
     f32::max(left, right)
+}
+
+/// The "Last backup" line (DD-48): when and where, or the newest failure
+/// when it came after the last success.
+fn backup_line(tz: &TimeZone, b: &BackupStatus) -> String {
+    let when = |t| super::local(tz, t, "%-d %b %H:%M");
+    if b.failing()
+        && let Some((at, detail)) = &b.last_failure
+    {
+        return format!(
+            "FAILED {}: {}",
+            when(*at),
+            detail.as_deref().unwrap_or("no reason given")
+        );
+    }
+    match (b.last_ok, &b.target) {
+        (Some(at), Some(target)) => format!("{} · {target}", when(at)),
+        (Some(at), None) => when(at),
+        (None, _) => "none yet".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ts(text: &str) -> jiff::Timestamp {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn backup_line_shows_the_last_backup_or_the_newer_failure() {
+        let tz = TimeZone::get("Europe/Amsterdam").unwrap();
+        assert_eq!(backup_line(&tz, &BackupStatus::default()), "none yet");
+        let mut b = BackupStatus {
+            last_ok: Some(ts("2026-12-01T23:05:00Z")),
+            target: Some("SD card /var/lib/bess/backup".into()),
+            last_failure: Some((ts("2026-11-20T23:05:00Z"), Some("old".into()))),
+        };
+        assert_eq!(
+            backup_line(&tz, &b),
+            "2 Dec 00:05 · SD card /var/lib/bess/backup"
+        );
+        b.last_failure = Some((ts("2026-12-02T23:05:00Z"), Some("disk full".into())));
+        assert_eq!(backup_line(&tz, &b), "FAILED 3 Dec 00:05: disk full");
+    }
 }

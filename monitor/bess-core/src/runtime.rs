@@ -16,6 +16,7 @@
 //! The byte link is two channels, so tests run the same tasks against a
 //! simulated MCU without a serial port.
 
+use crate::backup::BackupSettings;
 use crate::db::{APP_VERSION, CoreKey, NewEvent, SystemType};
 use crate::link::{LinkState, LinkView};
 use crate::live::LiveState;
@@ -108,6 +109,8 @@ pub struct Startup {
     pub clean: bool,
     /// Snapshots a crash left open, now marked complete (DD-97).
     pub stale_snapshots: usize,
+    /// `core_state.last_backup_ts`, for the catch-up backup (DD-108).
+    pub last_backup: Option<Timestamp>,
 }
 
 /// The start-up steps on a freshly opened store: completes a snapshot a
@@ -126,6 +129,9 @@ pub fn prepare_store(store: &mut crate::db::Store) -> crate::db::Result<Startup>
             .and_then(|t| crate::wallclock::parse_utc_text(&t)),
         clean: store.last_system_type()?.as_deref() == Some("SHUTDOWN"),
         stale_snapshots,
+        last_backup: store
+            .core_state(CoreKey::LastBackupTs)?
+            .and_then(|t| crate::wallclock::parse_utc_text(&t)),
     })
 }
 
@@ -184,6 +190,8 @@ pub struct Core {
     parser: watch::Sender<ParserStats>,
     frames_lost: watch::Sender<u64>,
     ring: SharedRing,
+    /// Where the daily backups go and when the last one was made (DD-48).
+    backup: Option<(BackupSettings, Option<Timestamp>)>,
 }
 
 impl Core {
@@ -206,7 +214,21 @@ impl Core {
             parser: watch::channel(ParserStats::default()).0,
             frames_lost: watch::channel(0).0,
             ring: SharedRing::new(),
+            backup: None,
         }
+    }
+
+    /// Turns on the daily backup (S10.14, DD-48): `settings` says where,
+    /// `last_backup` is [`Startup::last_backup`]. Without this call the
+    /// core makes no backups.
+    #[must_use]
+    pub fn with_backups(
+        mut self,
+        settings: BackupSettings,
+        last_backup: Option<Timestamp>,
+    ) -> Core {
+        self.backup = Some((settings, last_backup));
+        self
     }
 
     /// What the screen shows, updated on every change (S8).
@@ -296,9 +318,17 @@ impl Core {
             snapshot_done,
             frames_lost: self.frames_lost,
         };
+        let (maint_task, backup) = match self.backup {
+            Some((settings, last)) => (
+                MaintenanceTask::with_backups(self.tz.clone(), last),
+                Some(settings),
+            ),
+            None => (MaintenanceTask::new(), None),
+        };
         let maint_io = MaintenanceIo {
             snapshot_done: snapshot_rx,
             db: db.clone(),
+            backup,
         };
         let link_io = LinkIo {
             from_rx,
@@ -333,11 +363,7 @@ impl Core {
             DetectorTask::new(self.open_faults, ring),
             det_io,
         ));
-        let maint_h = tokio::spawn(maintenance::run(
-            MaintenanceTask::new(),
-            maint_io,
-            clock.clone(),
-        ));
+        let maint_h = tokio::spawn(maintenance::run(maint_task, maint_io, clock.clone()));
 
         let parser = uart::run_rx(
             UartRx::new(),

@@ -10,6 +10,7 @@
 //! (DD-99).
 
 pub mod aggregate;
+pub mod backup;
 pub mod clock;
 pub mod colour;
 pub mod csv;

@@ -7,6 +7,7 @@
 
 mod common;
 
+use bess_core::backup::BackupSettings;
 use bess_core::db::{CoreKey, Store, SystemType};
 use bess_core::detector::{DETAIL_CLEARED_WHILE_DOWN, Write};
 use bess_core::link::{LinkState, LinkView};
@@ -93,6 +94,12 @@ impl Bench {
     /// Starts the core with the wall clock at `utc0` now; `clock: false`
     /// keeps it invalid.
     fn start(utc0: &str, clock: bool) -> Bench {
+        Bench::start_with(utc0, clock, false)
+    }
+
+    /// As [`Bench::start`]; `backups` turns on the daily backup into
+    /// `backup/` beside the database (no USB stick).
+    fn start_with(utc0: &str, clock: bool, backups: bool) -> Bench {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bess.db");
         let mut store = Store::open(&path).unwrap();
@@ -136,7 +143,15 @@ impl Bench {
             let ms = i64::try_from((Instant::now() - t0).as_millis()).unwrap();
             clock.then(|| add_ms(utc0, ms))
         });
-        let core = Core::new(amsterdam(), FaultBits(0), None);
+        let mut core = Core::new(amsterdam(), FaultBits(0), None);
+        if backups {
+            let settings = BackupSettings {
+                db: path.clone(),
+                sd_dir: dir.path().join("backup"),
+                usb: None,
+            };
+            core = core.with_backups(settings, None);
+        }
         let (live, link_rx) = (core.live(), core.link());
         let (parser, frames_lost) = (core.parser_stats(), core.frames_lost());
         let (stop, stop_rx) = oneshot::channel();
@@ -647,4 +662,49 @@ fn the_port_threads_move_the_bytes() {
     drop(to_port);
     writer.join().unwrap();
     assert_eq!(*sink.0.lock().unwrap(), vec![0xAA, 0x55, 0x03]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_backup_comes_5_min_after_start_and_is_recorded() {
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, true);
+    let dir = b.dir.path().join("backup");
+    let recorded = |b: &Bench| {
+        b.commands.lock().unwrap().iter().any(|c| {
+            matches!(
+                c,
+                DbCommand::CoreState {
+                    key: CoreKey::LastBackupTs,
+                    ..
+                }
+            )
+        })
+    };
+    b.run(0, 30).await; // ONLINE, logging
+    b.silence(299).await;
+    assert!(!dir.exists(), "no backup before 10:05");
+    b.silence(300).await;
+    // The copy runs on a blocking thread in real time; the writer too.
+    for _ in 0..500 {
+        if recorded(&b) {
+            break;
+        }
+        b.settle().await;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(recorded(&b), "last_backup_ts written");
+    let d = b.finish().await;
+
+    let files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(files[0].starts_with("bess-20261124T1005"), "{files:?}");
+    let copy = Store::open_read_only(&dir.join(&files[0])).unwrap();
+    assert!(copy.integrity_ok().unwrap());
+    let status = d.store.backup_status().unwrap();
+    assert!(status.last_ok.is_some());
+    assert_eq!(status.target, Some(format!("SD card {}", dir.display())));
+    assert!(!status.failing());
+    assert!(d.details(SystemType::BackupFailed).is_empty());
 }
