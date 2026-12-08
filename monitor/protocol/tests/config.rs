@@ -1,11 +1,11 @@
 //! CONFIG (UART draft §6–7): the reference CONFIG, every field offset, a
-//! lossless round trip, the check order of §8, each §7 content rule with its
-//! boundaries, and the description-text rules that are deliberately not
-//! checked (DD-67).
+//! lossless round trip, the check order of §8, and each rule of the shared
+//! validation list with its boundaries (DD-67), including the four
+//! description-text rules firmware agreed to add to §7 (review reply to V3).
 
 mod common;
 
-use common::{CONFIG, TELEMETRY_CORRECTED, hex};
+use common::{CONFIG, TELEMETRY, hex};
 use protocol::config::{
     Config, ConfigFlags, CurrentProfile, FanOfflineAction, FanPoint, FanTable, FirmwareVersion,
     Rejection, TABLE_SLOTS, Table, Violation,
@@ -78,8 +78,8 @@ fn expected_reference() -> Config {
         chg_ot_recover_deci_c: 450,
         dis_ut_trip_deci_c: -100,
         dis_ut_recover_deci_c: -50,
-        dis_ot_trip_deci_c: 550,
-        dis_ot_recover_deci_c: 500,
+        batt_ot_trip_deci_c: 550,
+        batt_ot_recover_deci_c: 500,
         terminal_ot_deci_c: 700,
         terminal_delta_deci_c: 150,
         air_ot_deci_c: 450,
@@ -205,8 +205,8 @@ fn every_field_sits_at_its_section_6_offset() {
         c.chg_ot_recover_deci_c,
         c.dis_ut_trip_deci_c,
         c.dis_ut_recover_deci_c,
-        c.dis_ot_trip_deci_c,
-        c.dis_ot_recover_deci_c,
+        c.batt_ot_trip_deci_c,
+        c.batt_ot_recover_deci_c,
         c.terminal_ot_deci_c,
         c.terminal_delta_deci_c,
         c.air_ot_deci_c,
@@ -326,7 +326,7 @@ fn reference_config_is_accepted_and_acked() {
 
 #[test]
 fn reference_config_matches_the_reference_telemetry() {
-    let frame = hex(TELEMETRY_CORRECTED);
+    let frame = hex(TELEMETRY);
     let payload = frame[6..frame.len() - 2].try_into().expect("38 bytes");
     let telemetry = Telemetry::from_bytes(payload);
     assert_eq!(telemetry.identity(), REFERENCE_IDENTITY);
@@ -762,8 +762,8 @@ fn thresholds_keep_their_order() {
         ),
         case(
             "discharge ot",
-            |c| c.dis_ot_recover_deci_c = c.dis_ot_trip_deci_c,
-            order("dis_ot_recover_dC", "dis_ot_trip_dC"),
+            |c| c.batt_ot_recover_deci_c = c.batt_ot_trip_deci_c,
+            order("batt_ot_recover_dC", "batt_ot_trip_dC"),
         ),
         case(
             "air",
@@ -931,10 +931,21 @@ fn temperatures_stay_within_the_encoding_bounds() {
     ]);
 }
 
+/// The reference CONFIG with calibrated RPMs on every nonzero-duty point of
+/// both tables, the 0 % points left at 0 RPM, and both flags set.
+fn calibrate(c: &mut Config) {
+    c.flags = ConfigFlags(ConfigFlags::BATTERY_RPM_CALIBRATED | ConfigFlags::AIR_RPM_CALIBRATED);
+    for (i, rpm) in [(1, 900), (2, 1900), (3, 2900)] {
+        c.battery_table.points[i].expected_rpm = rpm;
+        c.air_table.points[i].expected_rpm = rpm;
+    }
+}
+
 #[test]
-fn description_text_rules_are_not_checked() {
-    // DD-67: only the §7 list rejects a CONFIG; these are kept and handled by
-    // the caller (firmware-requests.md §6 asks firmware about them).
+fn description_text_rules_are_in_the_shared_list() {
+    // Agreed with firmware in the review reply to UART draft V3 (Q4): the
+    // four rules of the §6–7 description text reject a CONFIG (status 2).
+    use Table::{Air, Battery};
     run(vec![
         case(
             "profile 1",
@@ -944,22 +955,66 @@ fn description_text_rules_are_not_checked() {
         case(
             "profile 2",
             |c| c.current_profile = CurrentProfile::from(2),
+            vec![Violation::CurrentProfile(2)],
+        ),
+        case(
+            "offline action 1",
+            |c| c.fan_offline_action = FanOfflineAction::HoldThenOff,
+            vec![],
+        ),
+        case(
+            "offline action 2",
+            |c| c.fan_offline_action = FanOfflineAction::Full,
             vec![],
         ),
         case(
             "offline action 3",
             |c| c.fan_offline_action = FanOfflineAction::from(3),
-            vec![],
+            vec![Violation::FanOfflineAction(3)],
         ),
+        case("both tables calibrated", calibrate, vec![]),
         case(
             "flag set without RPMs",
             |c| c.flags = ConfigFlags(ConfigFlags::BATTERY_RPM_CALIBRATED),
+            vec![Violation::CalibrationIncomplete {
+                table: Battery,
+                index: 1,
+            }],
+        ),
+        case(
+            "flag set, one RPM missing",
+            |c| {
+                calibrate(c);
+                c.air_table.points[3].expected_rpm = 0;
+            },
+            vec![Violation::CalibrationIncomplete {
+                table: Air,
+                index: 3,
+            }],
+        ),
+        case(
+            "flag set, RPM on the 0 % point too",
+            |c| {
+                calibrate(c);
+                c.battery_table.points[0].expected_rpm = 300;
+            },
             vec![],
         ),
         case(
             "RPMs with flag clear",
             |c| c.air_table.points[2].expected_rpm = 1800,
-            vec![],
+            vec![Violation::RpmWithoutCalibration {
+                table: Air,
+                index: 2,
+            }],
+        ),
+        case(
+            "RPM on the 0 % point with flag clear",
+            |c| c.battery_table.points[0].expected_rpm = 300,
+            vec![Violation::RpmWithoutCalibration {
+                table: Battery,
+                index: 0,
+            }],
         ),
         // The two §7 items without numbers in the draft.
         case("capacity 1 mAh", |c| c.capacity_mah = 1, vec![]),
@@ -974,22 +1029,22 @@ fn rpm_calibration_is_usable_only_with_the_flag_and_every_rpm() {
     assert!(!c.rpm_calibrated(Table::Battery));
     assert!(!c.rpm_calibrated(Table::Air));
 
-    // Flag set, but the RPMs are still 0: E12 stays disabled.
+    // Flag set, but the RPMs are still 0: E12 stays disabled (and the
+    // CONFIG is rejected, see above).
     c.flags = ConfigFlags(ConfigFlags::BATTERY_RPM_CALIBRATED | ConfigFlags::AIR_RPM_CALIBRATED);
     assert!(c.flags.rpm_calibrated(Table::Battery));
     assert!(!c.rpm_calibrated(Table::Battery));
 
     // Every nonzero-duty point calibrated; the 0 % point may stay 0 RPM.
-    for (i, rpm) in [(1, 900), (2, 1900), (3, 2900)] {
-        c.battery_table.points[i].expected_rpm = rpm;
-    }
+    calibrate(&mut c);
     assert!(c.rpm_calibrated(Table::Battery));
-    assert!(!c.rpm_calibrated(Table::Air));
+    assert!(c.rpm_calibrated(Table::Air));
+    assert_eq!(c.violations(), vec![]);
 
     // The flag decides, not the RPMs alone.
     c.flags = ConfigFlags(ConfigFlags::AIR_RPM_CALIBRATED);
     assert!(!c.rpm_calibrated(Table::Battery));
-    assert_eq!(c.violations(), vec![]);
+    assert!(c.rpm_calibrated(Table::Air));
 }
 
 #[test]

@@ -81,7 +81,7 @@ pub fn show(k: &Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>) -> f32 {
                 format!(
                     "cell {:.0} / {:.0} · terminal {:.0} · air {:.0} °C",
                     deci(c.chg_ot_trip_deci_c),
-                    deci(c.dis_ot_trip_deci_c),
+                    deci(c.batt_ot_trip_deci_c),
                     deci(c.terminal_ot_deci_c),
                     deci(c.air_ot_deci_c)
                 ),

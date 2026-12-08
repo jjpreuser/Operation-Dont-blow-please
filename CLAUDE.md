@@ -12,11 +12,13 @@ Raspberry Pi monitor app for the TE Connectivity BESS (4S3P LiFePO4 battery ener
 - `docs/design/` – Mermaid design diagrams (source of truth, mirrored to Miro), `decisions.md` (design decision log DD-xx; read before designing/implementing), `screen-layout.md` (D14: the pages of the touchscreen and the laptop dashboard, the Admin page and which data each item shows; DD-102 to DD-104) and `pi-pinout.md` (which Pi 4 header pin goes where: MCU UART, both EMC2101 I2C buses, fan tachs, RTC, touchscreen power; DD-88, DD-89; keep in step with `fan-hardware.md` §2)
 - `docs/testing/` – `test-levels.md` defines test levels L0–L5 and Cloud; `test-plan.md` lists the tests per requirement (firmware, combined, non-firmware) and, in section 5, the tests already written; `pi-bringup.md` = first steps on the real Pi 4 (build, UART set-up, MCU wiring and checks with `uart-probe`, the egui + cage touchscreen checks of the D8 reminder) with a results table
 - `Research/BESS_Requirements_VX.X.pdf` – full requirements document (tables A–I referenced below live here)
-- `Research/STM32_Pi_UART_Interface_Draft_V2.docx` – firmware team's MCU↔Pi UART interface (V2 is current, protocol 0x03 with MCU-calculated SoC; V1 kept for history; MCU STM32G071RB): frame envelope, TELEMETRY/FAULT_UPDATE/CONFIG/HEARTBEAT/FAULT_RESET payloads, error catalogue, CONFIG with limits and fan tables. The Pi takes battery config, limits and fan tables from CONFIG (DD-24, DD-40)
+- `Research/STM32_Pi_UART_Interface_Draft_V3.pdf` – firmware team's MCU↔Pi UART interface (V3 of 2026-11-30 is current: the V2 wire layout, protocol 0x03 with MCU-calculated SoC; V1 and V2 `.docx` kept for history; MCU NUCLEO-G071RB for development and Expo 3, STM32G081RB on the final PCB). `Research/STM32_Pi_UART_Interface_Review_Reply.pdf` = firmware's answers (Q1–Q13) to the Pi review in `docs/design/firmware-requests.md`, whose §7 holds the Pi's answers back. State and fault meanings now live in a companion "State Codes, Fault Bits and Fault Ownership" document the Pi team does not have yet: frame envelope, TELEMETRY/FAULT_UPDATE/CONFIG/HEARTBEAT/FAULT_RESET payloads, error catalogue, CONFIG with limits and fan tables. The Pi takes battery config, limits and fan tables from CONFIG (DD-24, DD-40)
 
 ## Branches
 
 Work from `development` (created 2026-11-17): start each change on its own branch off `development` (for example `monitor/<topic>` or `ci/<topic>`) and open a pull request into `development` for review on GitHub. `main` is only updated from `development`. Don't commit straight to `development` or `main`.
+
+Exception: `expo/expo-3` is the Pi build for Expo 3 (DD-109: NTC mask with only NTC1 accepted, `--demo` label, the screen on the real UART). It branches from `development`, is never merged back, and takes `development` in by merging when the Expo build needs newer code. Production rules stay on `development`.
 
 ## Required tests for software
 

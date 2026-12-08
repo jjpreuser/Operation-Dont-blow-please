@@ -35,7 +35,7 @@ The programs land in `monitor/target/release/`. If a build stops on a missing sy
 
 ## 3. `uart-probe`
 
-`bess-core` drops every byte that is not a valid UART V2 frame, so dummy data or a slightly wrong frame shows nothing there. `uart-probe` shows what arrives instead. It opens the port like `bess-core` does (raw 115200 8N1) and **only listens**: it never sends HEARTBEAT, so for the MCU there is no Pi. Stop `bess-core` before using it; two readers would split the bytes between them.
+`bess-core` drops every byte that is not a valid UART frame (protocol 0x03, UART draft V3), so dummy data or a slightly wrong frame shows nothing there. `uart-probe` shows what arrives instead. It opens the port like `bess-core` does (raw 115200 8N1) and **only listens**: it never sends HEARTBEAT, so for the MCU there is no Pi. Stop `bess-core` before using it; two readers would split the bytes between them.
 
 ```text
 uart-probe [--serial DEVICE] [--no-hex] [--save FILE] [--seconds N]
@@ -71,7 +71,7 @@ Power each board from its own supply for now; join only the grounds.
 **Checks**, in the order of the "MCU-Pi connection" card:
 
 1. **Dummy data every second.** Run `uart-probe --save dummy.bin`. Expect one read about every second (`+1000 ms`), with the dummy text readable in the right column. Unreadable bytes mean a baud rate or frame format mismatch: the MCU must send 115200 baud, 8 data bits, no parity, 1 stop bit. Nothing at all: TX and RX swapped, no common ground, or the UART not set up (section 2).
-2. **Framing, sequence numbers and CRC** (UART draft V2 §3). Every frame from the MCU should give a decoded line and no `rejected:` line. What a rejection points to:
+2. **Framing, sequence numbers and CRC** (UART draft V3 §3). Every frame from the MCU should give a decoded line and no `rejected:` line. What a rejection points to:
    - `CRC error`: CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, no reflection, no final XOR) over the version byte through the last payload byte, sent **low byte first**. A check value: ASCII `123456789` gives 0x29B1.
    - `wrong length`: the length byte must be exactly the payload size of that id (TELEMETRY and FAULT_UPDATE 38, CONFIG 190, RESET_ACK 13).
    - `wrong version`: byte 2 must be 0x03.

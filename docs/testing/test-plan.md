@@ -202,7 +202,7 @@ All at the Cloud level, or by inspection. These tests start once TE IT approves 
 
 ## 5. Tests in the repo
 
-Status 2026-12-02: the tests written so far, all in `monitor/` and run by CI ([monitor-ci.yml](../../.github/workflows/monitor-ci.yml)) on every push. Paths are relative to `monitor/`; a file under `src/` holds its tests in a `tests` module at the bottom.
+Status 2026-12-08: the tests written so far, all in `monitor/` and run by CI ([monitor-ci.yml](../../.github/workflows/monitor-ci.yml)) on every push. Paths are relative to `monitor/`; a file under `src/` holds its tests in a `tests` module at the bottom.
 
 For the first checks with the real MCU (S5.8, S5.9 at L4), `uart-probe` (`bess-core/src/probe.rs`, L1-tested there) listens on the UART and reports decoded frames, parser rejections, sequence jumps, silences and TELEMETRY intervals outside 1 s ± 10 %; the steps are in [pi-bringup.md](pi-bringup.md).
 
@@ -214,9 +214,9 @@ For the first checks with the real MCU (S5.8, S5.9 at L4), `uart-probe` (`bess-c
 | S1.5 | L1 | Every `cargo test` suite | Link supervisor, fan curve and colour limits run on a PC with no hardware | Firmware side (Ceedling) |
 | S1.9 | L0 | CI | `cargo fmt`, `cargo clippy` (all + pedantic as errors), `cargo doc -D warnings`, `cargo deny`, `--locked` | C checks once the firmware is in the repo |
 | S1.12 | L0, L1 | CI; `bess-core/tests/detector.rs` (`every_error_code_has_a_trigger_and_a_recovery`); `bess-core/tests/fan.rs` | `cargo test` on every push; trigger and recovery for every Table A code; the fan curve | E12 (waits for the fan tests); Unity/Ceedling |
-| S2.4 | L1 (Pi side) | `bess-core/tests/link.rs`, `bess-core/tests/runtime.rs`, `bess-core/tests/display.rs` | No live values before a valid CONFIG; invalid, unsupported and other-identity CONFIGs refused; a restart or new revision goes back to WAIT_CONFIG; faults show while waiting | L3, real MCU |
+| S2.4 | L1 (Pi side) | `protocol/tests/config.rs`, `bess-core/tests/link.rs`, `bess-core/tests/runtime.rs`, `bess-core/tests/display.rs` | Every rule of the CONFIG validation list agreed with firmware (DD-67) with its boundaries, including the four description-text rules (profile, offline action, RPM calibration flag) that reject since UART draft V3; no live values before a valid CONFIG; invalid, unsupported and other-identity CONFIGs refused; a restart or new revision goes back to WAIT_CONFIG; faults show while waiting | L3, real MCU |
 | S5.9 | L1 | `protocol/tests/parser.rs`, `frame.rs`, `messages.rs`, `crc.rs`; `bess-core/tests/runtime.rs` | Valid frames decode; bad CRC, length, version, unknown ID and truncated frames are counted and skipped; random noise never panics and the parser resyncs; the running core publishes the counters and the frames lost while it runs (DD-107), shown on System and Service | L2 with frames from the C code |
-| S5.11 | – | `protocol/src/reference.rs`, used by every test suite | Reference frames typed in from the firmware draft, decoded and re-encoded | Frames generated from the C code in CI (needs the firmware) |
+| S5.11 | – | `protocol/src/reference.rs`, used by every test suite | Reference frames typed in from UART draft V3 §10 (the TELEMETRY frame as corrected in V3), decoded and re-encoded | Frames generated from the C code in CI (needs the firmware) |
 | S6.2 | L1 | `bess-core/tests/fan.rs` | Interpolation at, between and outside the points; 2 and 8 points; the table comes from CONFIG | L5 (PWM output not written yet) |
 | S6.3 | L1 | `bess-core/tests/fan.rs` | Higher curve wins; equal curves; an invalid input demands 100 % | – |
 | S6.4 | L1 | `bess-core/tests/fan.rs` | On at 30 °C with 30 %; stays on until 27 °C; no oscillation in the band; core start inside the band | – |

@@ -1,4 +1,4 @@
-//! The UART draft V2 §10 reference frames (`protocol::reference`) and test
+//! The UART draft V3 §10 reference frames (`protocol::reference`) and test
 //! helpers.
 
 // Each test file compiles this module separately and uses only part of it.
@@ -6,9 +6,7 @@
 
 use protocol::crc::crc16;
 
-pub use protocol::reference::{
-    CONFIG, CONFIG_REQUEST, HEARTBEAT, TELEMETRY_CORRECTED, TELEMETRY_PUBLISHED,
-};
+pub use protocol::reference::{CONFIG, CONFIG_REQUEST, HEARTBEAT, TELEMETRY};
 
 /// Parses space-separated hex bytes.
 pub fn hex(text: &str) -> Vec<u8> {

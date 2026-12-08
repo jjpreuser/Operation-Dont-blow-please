@@ -6,7 +6,7 @@ Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft 
 
 ```mermaid
 flowchart LR
-    MCU["MCU STM32G071RB / BMS firmware"]
+    MCU["MCU STM32G081RB (NUCLEO-G071RB for Expo 3) / BMS firmware"]
     FANS["Fans (PWM out, tach in)"]
     RTC["RTC module"]
     NTP["NTP server"]
@@ -35,7 +35,7 @@ flowchart LR
     CORE -. "encrypted upload, queued + retried (S10.15)" .-> CLOUD
 ```
 
-UART: 115200 8N1, binary frames `AA 55`, protocol version 0x03, CRC-16/CCITT-FALSE (UART draft V2, DD-40).
+UART: 115200 8N1, binary frames `AA 55`, protocol version 0x03, CRC-16/CCITT-FALSE (UART draft V3, the same wire layout as V2, DD-40).
 
 Every measurement of the battery and the power path comes from the MCU over this UART; the Pi only receives it and has no analog inputs or measurement wiring of its own (DD-106). The fan tachs, the fan controllers and the RTC above are the Pi's only other inputs.
 
