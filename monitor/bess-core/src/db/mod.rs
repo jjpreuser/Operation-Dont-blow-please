@@ -13,6 +13,8 @@
 //! module is what it calls.
 
 mod aggregates;
+mod backup;
+pub use backup::BackupStatus;
 mod config;
 mod events;
 mod history;
@@ -143,7 +145,10 @@ pub enum CoreKey {
     CommErrorTotal,
     FramesLostTotal,
     SohRestPoint,
+    /// The last successful backup (DD-48).
     LastBackupTs,
+    /// Where the last successful backup went (DD-108).
+    LastBackupTarget,
     /// The fan switched off for E12 (DD-85).
     FanOff,
 }
@@ -160,6 +165,7 @@ impl CoreKey {
             CoreKey::FramesLostTotal => "frames_lost_total",
             CoreKey::SohRestPoint => "soh_rest_point",
             CoreKey::LastBackupTs => "last_backup_ts",
+            CoreKey::LastBackupTarget => "last_backup_target",
             CoreKey::FanOff => "fan_off",
         }
     }

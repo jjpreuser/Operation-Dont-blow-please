@@ -6,7 +6,7 @@
 //! SQLite on every frame. Without a database file (in-memory fallback)
 //! everything here is `None` and the pages say so.
 
-use bess_core::db::{EventLog, Store, StoredCounts, StoredEvent};
+use bess_core::db::{BackupStatus, EventLog, Store, StoredCounts, StoredEvent};
 use bess_core::history::{self, AggTable, Point, Range, Totals};
 use bess_core::ring::RingBuffer;
 use bess_core::signals::{CURRENT_A, PACK_V};
@@ -69,6 +69,8 @@ pub struct Usage {
     pub since: Option<Timestamp>,
     pub counts: StoredCounts,
     pub used_bytes: u64,
+    /// The last backup and the newest failure (DD-48).
+    pub backup: BackupStatus,
 }
 
 /// The cached reads.
@@ -239,6 +241,7 @@ impl Stored {
                     since,
                     counts: s.stored_counts().map_err(e)?,
                     used_bytes: s.used_bytes().map_err(e)?,
+                    backup: s.backup_status().map_err(e)?,
                 })
             });
             self.usage.set(value);

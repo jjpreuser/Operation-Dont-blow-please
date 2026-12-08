@@ -6,12 +6,14 @@
 //! (DD-14), and its link counters; `clock_manager` runs beside the core,
 //! as in `bess-core`, and reads chrony and the RTC (on a PC: neither). The core writes a real database through the real `db_writer`
 //! thread, opened with the same start-up steps as `bess-core` (D5 §1), so
-//! the demo panel can export what is stored (S10.11). On the way a thread
+//! the demo panel can export what is stored (S10.11), and makes the daily
+//! backup into `backup/` beside the database file (DD-48). On the way a thread
 //! keeps the newest events for the demo panel, with the text the core logs.
 //! Closing the window stops the core cleanly: the open 10-min interval and
 //! `SHUTDOWN` are written.
 
 use crate::sim::DemoMcu;
+use bess_core::backup::BackupSettings;
 use bess_core::clock::ClockStatus;
 use bess_core::db::Store;
 use bess_core::detector::Write;
@@ -118,7 +120,15 @@ pub fn start(db: Option<PathBuf>) -> Preview {
 
     let mcu = Arc::new(Mutex::new(DemoMcu::new(hub::now())));
     let (link, end) = link_pair();
-    let core = Core::new(tz, startup.open_faults, startup.last_firmware);
+    let mut core = Core::new(tz, startup.open_faults, startup.last_firmware);
+    if let Some(path) = &db {
+        let settings = BackupSettings {
+            db: path.clone(),
+            sd_dir: path.with_file_name("backup"),
+            usb: None,
+        };
+        core = core.with_backups(settings, startup.last_backup);
+    }
     let (live, link_rx, ring) = (core.live(), core.link(), core.ring());
     let (parser, frames_lost) = (core.parser_stats(), core.frames_lost());
     let clock = bess_core::tasks::clock::spawn(Arc::new(bess_core::clock::read));
@@ -161,6 +171,7 @@ fn open_store(path: Option<PathBuf>) -> (Store, Startup, Option<PathBuf>, Option
         last_alive: None,
         clean: false,
         stale_snapshots: 0,
+        last_backup: None,
     });
     (store, startup, None, error)
 }

@@ -8,11 +8,15 @@
 //! state (DD-79) to stderr, the journal.
 //!
 //! ```text
-//! bess-core [--db PATH] [--serial DEVICE]
+//! bess-core [--db PATH] [--serial DEVICE] [--backup-dir DIR] [--backup-usb DIR]
 //! ```
 //!
-//! Defaults: `/var/lib/bess/bess.db` and `/dev/ttyAMA0` (DD-88).
+//! Defaults: `/var/lib/bess/bess.db`, `/dev/ttyAMA0` (DD-88) and
+//! `/var/lib/bess/backup`; no USB stick unless `--backup-usb` names its
+//! mount point (DD-48, DD-108). These move to the TOML file of DD-24 when
+//! it comes.
 
+use bess_core::backup::BackupSettings;
 use bess_core::clock::{ClockState, ClockStatus};
 use bess_core::db::Store;
 use bess_core::runtime::{self, Core, interim_clock, link_pair, startup_events};
@@ -25,16 +29,23 @@ use std::sync::Arc;
 
 const DEFAULT_DB: &str = "/var/lib/bess/bess.db";
 const DEFAULT_SERIAL: &str = "/dev/ttyAMA0";
+const DEFAULT_BACKUP_DIR: &str = "/var/lib/bess/backup";
+const USAGE: &str =
+    "usage: bess-core [--db PATH] [--serial DEVICE] [--backup-dir DIR] [--backup-usb DIR]";
 
 struct Args {
     db: PathBuf,
     serial: PathBuf,
+    backup_dir: PathBuf,
+    backup_usb: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
         db: PathBuf::from(DEFAULT_DB),
         serial: PathBuf::from(DEFAULT_SERIAL),
+        backup_dir: PathBuf::from(DEFAULT_BACKUP_DIR),
+        backup_usb: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -42,8 +53,10 @@ fn parse_args() -> Result<Args, String> {
         match arg.as_str() {
             "--db" => args.db = PathBuf::from(value()?),
             "--serial" => args.serial = PathBuf::from(value()?),
+            "--backup-dir" => args.backup_dir = PathBuf::from(value()?),
+            "--backup-usb" => args.backup_usb = Some(PathBuf::from(value()?)),
             "--help" | "-h" => {
-                return Err("usage: bess-core [--db PATH] [--serial DEVICE]".into());
+                return Err(USAGE.into());
             }
             other => return Err(format!("unknown argument {other}")),
         }
@@ -96,7 +109,13 @@ fn start() -> Result<(), String> {
     runtime::spawn_reader(reader_port, end.from_mcu).map_err(|e| e.to_string())?;
     let tx_thread = runtime::spawn_writer(port, end.to_mcu).map_err(|e| e.to_string())?;
 
-    let core = Core::new(tz, startup.open_faults, startup.last_firmware);
+    let backups = BackupSettings {
+        db: args.db.clone(),
+        sd_dir: args.backup_dir.clone(),
+        usb: args.backup_usb.clone(),
+    };
+    let core = Core::new(tz, startup.open_faults, startup.last_firmware)
+        .with_backups(backups, startup.last_backup);
     // `api_server` will hold the live state receiver (DD-14).
     let _live = core.live();
     let rt = tokio::runtime::Builder::new_current_thread()

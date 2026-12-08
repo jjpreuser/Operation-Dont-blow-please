@@ -269,7 +269,7 @@ Everything the pages show, where it comes from, and whether the core has it toda
 | Fault detail + snapshot | Faults | – | `event`, `snapshot_sample` | yes: `Store::events`, `Store::snapshot_rows` |
 | Versions, CONFIG, limits | System, Service | – | live: `firmware`, `capacity_ah`; `mcu_config` | partly: firmware and capacity only |
 | Uptime, clock status, IP | System, Service | – | core, `clock_manager`, `bess_core::net` | yes (DD-107): clock state, chrony, RTC and valid since; addresses per interface |
-| DB size, last backup | System, Admin | – | file size, `event` | **no**: backups not written |
+| DB size, last backup | System, Admin | – | file size, `core_state`, `event` | yes (DD-108): last backup with its target, or the newer `BACKUP_FAILED`; "Back up to USB" on Admin needs `api_server` |
 | Link counters | System, Service | – | parser counters, `frames_lost_total` | yes (DD-107): a `watch` each, in memory from core start |
 | PIN state (tries, lock) | Admin | – | `setting` table | **no**: `api_server` |
 

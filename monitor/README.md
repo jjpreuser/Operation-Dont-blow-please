@@ -63,7 +63,7 @@ cargo run -p bess-display -- --screenshots DIR  # a PNG of every page in DIR, th
 The screen follows the D14 mockup (`docs/design/mockups/screen-layout.html`)
 with the core's real data: the live state, the ring buffer and the database
 (graphs, fault log, event log, usage totals). What the core does not have yet
-says so on the page (D14 §4): SoH, fan speeds and backups. The link
+says so on the page (D14 §4): SoH and fan speeds. The link
 counters, the clock status (chrony and the RTC, which a PC has neither of,
 so it says "not valid" there) and the IP addresses are real (DD-107). Admin opens with PIN 0000 (DD-105);
 the PIN, the session and the actions belong to `api_server`, so until then the
@@ -78,17 +78,23 @@ records (at 00:00 local, or at start-up for missed days) build up. The
 in the same folder, in the dashboard's CSV format (DD-62, DD-101; English `,` and `.` or Dutch `;` and `,`, preset to what this PC's Excel uses, so the values split into columns): pick a range
 (the last hour comes from the 1 s ring buffer, up to 30 days from the 10-min
 records, older from the daily records) or the newest fault snapshot, then
-**Open file** opens it in the default app (Excel). Delete the folder to start
+**Open file** opens it in the default app (Excel). **Copy database** writes a
+copy of `bess.db` there too, as the laptop download will (S10.12). The core
+also backs up into `backup/` in the same folder (DD-48). Delete the folder to start
 over.
 
 **Core service** (on the Pi; the UART is Linux only):
 
 ```sh
-cargo run --release -p bess-core -- [--db PATH] [--serial DEVICE]
+cargo run --release -p bess-core -- [--db PATH] [--serial DEVICE] [--backup-dir DIR] [--backup-usb DIR]
 ```
 
 Defaults: database `/var/lib/bess/bess.db`, MCU UART `/dev/ttyAMA0`
-(raw 115200 8N1, wiring in [`pi-pinout.md`](../docs/design/pi-pinout.md)).
+(raw 115200 8N1, wiring in [`pi-pinout.md`](../docs/design/pi-pinout.md)),
+backups `/var/lib/bess/backup`; with `--backup-usb DIR` they go to the USB
+stick mounted there when one is (DD-48, DD-108). A backup runs daily at 00:05
+local and 5 min after start when the last one is over 24 h old; the newest 7
+are kept.
 It stops cleanly on SIGTERM or Ctrl-C, and logs each change of the clock
 state (NTP, RTC, not valid; DD-79) to stderr. The systemd units, the settings file
 and the web dashboard are not written yet.

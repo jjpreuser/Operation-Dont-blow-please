@@ -203,6 +203,21 @@ impl Sources {
             path: file.finish()?,
         })
     }
+
+    /// The database download of S10.12 (the laptop System page's
+    /// "Download database" once `api_server` exists): the same consistent
+    /// copy as the daily backup (DD-48), written to the export folder.
+    ///
+    /// # Errors
+    ///
+    /// A message for the panel; also without a database file.
+    pub fn copy_database(&self, now: Timestamp) -> Result<PathBuf, String> {
+        let db = self.db.as_ref().ok_or("no database file to copy")?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
+        let path = self.dir.join(bess_core::backup::file_name(now));
+        bess_core::backup::copy_database(db, &path).map_err(|e| e.to_string())?;
+        Ok(path)
+    }
 }
 
 /// `YYYYMMDD-HHMMSS` in local time, for file names.
@@ -332,6 +347,24 @@ mod tests {
         let text = std::fs::read_to_string(done.path.unwrap()).unwrap();
         assert!(text.starts_with("timestamp_utc;time_local;sample_count;pack_v_min;"));
         assert!(text.contains("2026-11-25 10:10:00;600;13,000;13,100;13,200"));
+    }
+
+    #[test]
+    fn the_database_copy_opens_with_every_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = sources(dir.path(), Some(db_with_10min(dir.path())));
+        let path = s.copy_database(ts(NOW)).unwrap();
+        assert_eq!(
+            path,
+            dir.path().join("exports").join("bess-20261125T120000Z.db")
+        );
+        let copy = Store::open_read_only(&path).unwrap();
+        assert!(copy.integrity_ok().unwrap());
+        assert_eq!(
+            copy.stored_counts().unwrap(),
+            s.store().unwrap().stored_counts().unwrap()
+        );
+        assert!(sources(dir.path(), None).copy_database(ts(NOW)).is_err());
     }
 
     #[test]

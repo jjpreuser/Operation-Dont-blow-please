@@ -111,7 +111,7 @@ erDiagram
     }
 
     core_state {
-        TEXT key PK "last_alive_ts, last_boot_counter, last_config_revision, last_reset_request_id, comm_error_total, frames_lost_total, soh_rest_point, last_backup_ts, fan_off (DD-85)"
+        TEXT key PK "last_alive_ts, last_boot_counter, last_config_revision, last_reset_request_id, comm_error_total, frames_lost_total, soh_rest_point, last_backup_ts, last_backup_target (DD-108), fan_off (DD-85)"
         TEXT value
     }
 

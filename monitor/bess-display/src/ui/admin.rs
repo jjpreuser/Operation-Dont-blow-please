@@ -406,7 +406,7 @@ pub fn show(
         x,
         "Back up to USB",
         Btn::Off,
-        "backups not written yet (DD-48)",
+        "on request with api_server; daily backup runs (DD-48)",
         "backup",
     );
     if row(
