@@ -111,6 +111,32 @@ valid frame decoded, what the parser rejected, sequence jumps, silences of
 3 s and TELEMETRY intervals outside 1 s ± 10 %, then the totals on Ctrl-C.
 Stop `bess-core` first.
 
+## Expo 3 build (branch `expo/expo-3`)
+
+This branch is the Pi app for Expo 3 (DD-109): the NUCLEO-G071RB with
+simulated AFE data and one physical NTC. It is not merged into `development`.
+It differs from `development` in two ways:
+
+- CONFIG validation needs only NTC1 in `ntc_present_mask`, so the NUCLEO's
+  CONFIG with mask 0x01 is accepted (production needs NTC1–3). NTC2–4 show
+  N/A; without NTC3 the air fan curve has no input, so the fan duty is 100 %
+  (DD-52).
+- `bess-display` can run the core on the real MCU UART and mark the screen as
+  a demo:
+
+```sh
+# on the Pi (Linux only): the screen on the NUCLEO's frames, full-screen,
+# every page marked "DEMO, simulated values"
+cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --data ~/bess-expo
+```
+
+`--serial` turns the demo panel off (the demo MCU is not connected) and
+cannot be combined with `--screenshots`. `--demo` also works with the demo MCU,
+for example `--demo --screenshots DIR`. UART set-up on the Pi and the first
+checks with `uart-probe` are in `docs/testing/pi-bringup.md`; the Expo 3
+integration order is UART draft V3 §9: CONFIG exchange, 1 s TELEMETRY on the
+screen, an injected E01 in a FAULT_UPDATE, and a link cut (OFFLINE after 3 s).
+
 ## Licence
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or

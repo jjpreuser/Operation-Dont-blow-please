@@ -177,6 +177,8 @@ pub struct Screen {
     toast: Option<(String, Instant)>,
     /// Backlight, % (Service page; no dimming, DD-105).
     pub brightness: u8,
+    /// Mark every page "Demo – simulated values" (`--demo`, Expo 3, DD-109).
+    pub demo_label: bool,
 }
 
 impl Screen {
@@ -190,6 +192,7 @@ impl Screen {
             admin: admin::State::default(),
             toast: None,
             brightness: 100,
+            demo_label: false,
         }
     }
 
@@ -441,6 +444,9 @@ impl Screen {
             28.0,
             Color32::WHITE,
         );
+        if self.demo_label {
+            demo_mark(k, badge.right() + 16.0, badge.center().y);
+        }
 
         let (sample, levels, _) = ctx.sample();
         let look = ctx.look(levels.soc);
@@ -617,6 +623,29 @@ impl Default for Screen {
 }
 
 /// The badge colour of the shown state (S8.9).
+/// "DEMO – simulated values" beside the state badge (`--demo`, DD-109):
+/// the values come from the NUCLEO's simulated AFE data, not a battery.
+fn demo_mark(k: &mut Kit, left: f32, centre_y: f32) {
+    const SMALL: &str = "simulated values";
+    let w = k.text_width(SMALL, 16.0) + 24.0;
+    let mark = Rect::from_min_size(pos2(left, centre_y - 24.0), vec2(w, 48.0));
+    k.rect(mark, 12, kit::PURPLE);
+    k.text(
+        pos2(mark.center().x, centre_y - 9.0),
+        Align2::CENTER_CENTER,
+        "DEMO",
+        20.0,
+        Color32::WHITE,
+    );
+    k.text(
+        pos2(mark.center().x, centre_y + 12.0),
+        Align2::CENTER_CENTER,
+        SMALL,
+        16.0,
+        Color32::WHITE,
+    );
+}
+
 fn state_colour(state: ShownState) -> Color32 {
     match state {
         ShownState::EStop | ShownState::Fault => kit::RED,

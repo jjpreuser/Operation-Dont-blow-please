@@ -1,6 +1,8 @@
 //! The Pi side of the preview: the real `bess-core` core ([`Core::run`],
 //! every task of D1) against the demo MCU, over the UART bytes of a
-//! [`link_pair`] instead of a serial port.
+//! [`link_pair`] instead of a serial port. For Expo 3 (DD-109)
+//! [`start_serial`] puts the same core on the real MCU UART instead, as
+//! `bess-core` does, so the screen shows the NUCLEO's frames.
 //!
 //! The screen reads the core's live-state `watch`, as `api_server` will
 //! (DD-14), and its link counters; `clock_manager` runs beside the core,
@@ -46,6 +48,8 @@ const STOP_WAIT: Duration = Duration::from_secs(3);
 /// The running preview. Its tasks run on the tokio runtime it was started
 /// on.
 pub struct Preview {
+    /// The demo MCU; not connected when the core runs on a serial port
+    /// ([`start_serial`]).
     pub mcu: Arc<Mutex<DemoMcu>>,
     pub live: watch::Receiver<LiveState>,
     pub link: watch::Receiver<LinkView>,
@@ -100,6 +104,44 @@ impl Preview {
 /// Outside a tokio runtime, or when the OS cannot start a thread.
 #[must_use]
 pub fn start(db: Option<PathBuf>) -> Preview {
+    start_on(db, None)
+}
+
+/// Starts the core on the MCU UART `port` (from [`open_port`]) instead
+/// of the demo MCU (Expo 3, DD-109).
+///
+/// # Panics
+///
+/// As [`start`].
+#[must_use]
+pub fn start_serial(db: Option<PathBuf>, port: std::fs::File) -> Preview {
+    start_on(db, Some(port))
+}
+
+/// Opens the MCU UART at `device` as `bess-core` does: raw 115200 8N1.
+///
+/// # Errors
+///
+/// The device cannot be opened or configured, or this is not Linux.
+#[cfg(target_os = "linux")]
+pub fn open_port(device: &Path) -> Result<std::fs::File, String> {
+    bess_core::runtime::open_serial(device).map_err(|e| format!("{}: {e}", device.display()))
+}
+
+/// Off the Pi there is no MCU UART: always an error.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(target_os = "linux"))]
+pub fn open_port(device: &Path) -> Result<std::fs::File, String> {
+    Err(format!(
+        "{}: the MCU UART is only supported on the Pi (Linux)",
+        device.display()
+    ))
+}
+
+fn start_on(db: Option<PathBuf>, port: Option<std::fs::File>) -> Preview {
     let tz = TimeZone::system();
     let (store, startup, db, db_error) = open_store(db);
     let (to_writer, writer) = writer::spawn(
@@ -136,7 +178,18 @@ pub fn start(db: Option<PathBuf>) -> Preview {
     let core = tokio::spawn(core.run(link, db_queue, Arc::new(interim_clock), async {
         let _ = stopped.await;
     }));
-    tokio::spawn(run_mcu(mcu.clone(), end));
+    match port {
+        None => {
+            tokio::spawn(run_mcu(mcu.clone(), end));
+        }
+        Some(port) => {
+            // The same two threads as `bess-core`: one reads the port, one
+            // writes what `uart_tx` sends.
+            let reader = port.try_clone().expect("serial port handle");
+            bess_core::runtime::spawn_reader(reader, end.from_mcu).expect("uart_rx_port thread");
+            bess_core::runtime::spawn_writer(port, end.to_mcu).expect("uart_tx_port thread");
+        }
+    }
     Preview {
         mcu,
         live,

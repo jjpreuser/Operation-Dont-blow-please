@@ -37,8 +37,11 @@ pub const CHEMISTRY_LFP: u8 = 1;
 pub const SERIES_GROUPS: u8 = 4;
 /// Cells per group of this build (4S3P).
 pub const PARALLEL_CELLS: u8 = 3;
-/// NTC1–3 must be fitted; NTC4 is optional (`ntc_present_mask` bits 0–2).
-pub const REQUIRED_NTC_MASK: u8 = 0b0111;
+/// NTCs that must be fitted. Expo 3 build (DD-109, branch `expo/expo-3`):
+/// only NTC1 (bit 0), because the NUCLEO-G071RB has one physical NTC and its
+/// CONFIG sends `ntc_present_mask` 0x01. The production rule (`development`)
+/// is NTC1–3, 0b0111; NTC4 is always optional.
+pub const REQUIRED_NTC_MASK: u8 = 0b0001;
 /// Fewest and most active points in a fan table.
 pub const MIN_POINTS: u8 = 2;
 pub const MAX_POINTS: u8 = 8;
@@ -824,7 +827,7 @@ pub enum Violation {
     SeriesGroups(u8),
     ParallelCells(u8),
     ZeroCapacity,
-    /// NTC1, NTC2 or NTC3 missing from the mask.
+    /// A required NTC ([`REQUIRED_NTC_MASK`]) missing from the mask.
     MissingNtc(u8),
     /// `current_profile` not 0 or 1.
     CurrentProfile(u8),
@@ -915,7 +918,7 @@ impl fmt::Display for Violation {
                 write!(f, "parallel_cells {v}, this build has {PARALLEL_CELLS}")
             }
             Violation::ZeroCapacity => f.write_str("capacity_mAh is 0"),
-            Violation::MissingNtc(v) => write!(f, "ntc_present_mask {v:#04x} lacks NTC1-3"),
+            Violation::MissingNtc(v) => write!(f, "ntc_present_mask {v:#04x} lacks NTC1"),
             Violation::CurrentProfile(v) => write!(f, "current_profile {v}, must be 0 or 1"),
             Violation::FanOfflineAction(v) => {
                 write!(f, "fan_offline_action {v}, must be 0, 1 or 2")
