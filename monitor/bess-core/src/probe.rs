@@ -1,7 +1,7 @@
 //! The logic of `uart-probe`, the bring-up tool for the MCU UART
 //! (docs/testing/pi-bringup.md).
 //!
-//! `bess-core` drops every byte that is not a valid UART V2 frame, so while
+//! `bess-core` drops every byte that is not a valid UART frame (protocol 0x03), so while
 //! the firmware still sends dummy data, or a frame is slightly wrong, the core
 //! shows nothing at all. The probe shows what arrives instead: every read as
 //! hex and text with its time and the time since the previous read, every

@@ -7,23 +7,22 @@
 //! [`Config::check`] is the Pi's verdict, in the order of §8: schema, then
 //! identity, then content, each with its own `CONFIG_ACK` status.
 //!
-//! The content rules are the §7 validation list and nothing more (DD-67): if
-//! the Pi rejected a CONFIG the MCU accepted, charging would stay inhibited.
-//! Two §7 items are read as proposed in docs/design/firmware-requests.md §6
-//! (threshold ordering, table endpoints). Two are left out because the draft
-//! gives no numbers, and leaving them out never rejects a CONFIG the MCU
-//! accepts: "capacity within approved battery range" (only `capacity > 0` is
-//! checked) and "current/profile limits meet approved battery/AFE ratings".
+//! The content rules are the shared §7 validation list and nothing more
+//! (DD-67): if the Pi rejected a CONFIG the MCU accepted, charging would stay
+//! inhibited. The list is the one agreed with firmware in the review reply to
+//! UART draft V3 (docs/design/firmware-requests.md §6): the §7 items with the
+//! Pi's reading of threshold ordering and table endpoints, plus four rules
+//! from the §6–7 description text that firmware agreed to add to §7:
+//! `current_profile` 0–1, `fan_offline_action` 0–2, an RPM-calibration flag
+//! only when every active nonzero-duty point has an RPM, and RPMs 0 while the
+//! flag is clear. Two items are left out because the draft gives no numbers,
+//! and leaving them out never rejects a CONFIG the MCU accepts: "capacity
+//! within approved battery range" (only `capacity > 0` is checked) and
+//! "current/profile limits meet approved battery/AFE ratings".
 //!
-//! Rules that appear only in the §6–7 description text, not in the list, are
-//! not checked either (firmware-requests.md §6 asks firmware about them). The
-//! values they would reject are kept, and the caller handles them safely:
-//! - `current_profile` outside 0–1 decodes as [`CurrentProfile::Unknown`];
-//! - `fan_offline_action` outside 0–2 decodes as [`FanOfflineAction::Unknown`];
-//! - an RPM-calibration flag set while an active nonzero-duty point has RPM 0
-//!   is accepted, but [`Config::rpm_calibrated`] then reports the table as
-//!   uncalibrated, so E12 stays disabled for it (DD-54);
-//! - nonzero RPMs with the flag clear are accepted and ignored.
+//! Decoding still keeps any value, so a rejected CONFIG can be logged as
+//! sent: an unknown profile or offline action decodes as
+//! [`CurrentProfile::Unknown`] or [`FanOfflineAction::Unknown`].
 //!
 //! Values stay in wire units (mV, mA, 0.1 °C, 0.01 %, ms).
 
@@ -76,7 +75,8 @@ pub enum CurrentProfile {
     Today,
     /// 1: the separately approved 12 A upgrade.
     Upgrade,
-    /// Any other byte, kept for display and the log (not a §7 rule).
+    /// Any other byte, kept for the log; a CONFIG with it is rejected
+    /// ([`Violation::CurrentProfile`]).
     Unknown(u8),
 }
 
@@ -108,9 +108,10 @@ pub enum FanOfflineAction {
     Undecided,
     /// 1: hold the last duty, then off after `fan_offline_ms`.
     HoldThenOff,
-    /// 2: 100 % while OFFLINE (the Pi's proposal for production, DD-60).
+    /// 2: 100 % while OFFLINE (production, DD-60).
     Full,
-    /// Any other byte, kept (not a §7 rule); treat it like `Undecided`.
+    /// Any other byte, kept for the log; a CONFIG with it is rejected
+    /// ([`Violation::FanOfflineAction`]). Treat it like `Undecided`.
     Unknown(u8),
 }
 
@@ -277,10 +278,12 @@ pub struct Config {
     pub dis_ut_trip_deci_c: i16,
     /// Offset 58.
     pub dis_ut_recover_deci_c: i16,
-    /// Discharge overtemperature trip (offset 60).
-    pub dis_ot_trip_deci_c: i16,
+    /// Battery overtemperature trip, E05 (offset 60). Named `dis_ot_*` before
+    /// UART draft V3; the neutral name stays until the firmware decision D1
+    /// says whether it also applies while charging.
+    pub batt_ot_trip_deci_c: i16,
     /// Offset 62.
-    pub dis_ot_recover_deci_c: i16,
+    pub batt_ot_recover_deci_c: i16,
     /// Terminal overtemperature, NTC2 (offset 64).
     pub terminal_ot_deci_c: i16,
     /// Terminal trip on NTC2 − NTC1 above this, a difference (offset 66).
@@ -383,8 +386,8 @@ impl Config {
             chg_ot_recover_deci_c: i16_at(b, 54),
             dis_ut_trip_deci_c: i16_at(b, 56),
             dis_ut_recover_deci_c: i16_at(b, 58),
-            dis_ot_trip_deci_c: i16_at(b, 60),
-            dis_ot_recover_deci_c: i16_at(b, 62),
+            batt_ot_trip_deci_c: i16_at(b, 60),
+            batt_ot_recover_deci_c: i16_at(b, 62),
             terminal_ot_deci_c: i16_at(b, 64),
             terminal_delta_deci_c: i16_at(b, 66),
             air_ot_deci_c: i16_at(b, 68),
@@ -444,8 +447,8 @@ impl Config {
         put(&mut b, 54, &self.chg_ot_recover_deci_c.to_le_bytes());
         put(&mut b, 56, &self.dis_ut_trip_deci_c.to_le_bytes());
         put(&mut b, 58, &self.dis_ut_recover_deci_c.to_le_bytes());
-        put(&mut b, 60, &self.dis_ot_trip_deci_c.to_le_bytes());
-        put(&mut b, 62, &self.dis_ot_recover_deci_c.to_le_bytes());
+        put(&mut b, 60, &self.batt_ot_trip_deci_c.to_le_bytes());
+        put(&mut b, 62, &self.batt_ot_recover_deci_c.to_le_bytes());
         put(&mut b, 64, &self.terminal_ot_deci_c.to_le_bytes());
         put(&mut b, 66, &self.terminal_delta_deci_c.to_le_bytes());
         put(&mut b, 68, &self.air_ot_deci_c.to_le_bytes());
@@ -504,9 +507,10 @@ impl Config {
     }
 
     /// Whether the expected RPMs of `table` can be used for E12: its flag is
-    /// set and every active point with a nonzero duty has a nonzero RPM (§7).
-    /// When false, E12 is disabled for that table and the display shows
-    /// calibration unavailable (DD-54).
+    /// set and every active point with a nonzero duty has a nonzero RPM (§7;
+    /// an accepted CONFIG never has the flag without the RPMs). When false,
+    /// E12 is disabled for that table and the display shows calibration
+    /// unavailable (DD-54).
     #[must_use]
     pub fn rpm_calibrated(&self, table: Table) -> bool {
         self.flags.rpm_calibrated(table)
@@ -552,6 +556,9 @@ impl Config {
         self.check_build(&mut out);
         for table in [Table::Battery, Table::Air] {
             self.check_table(table, &mut out);
+        }
+        if let FanOfflineAction::Unknown(v) = self.fan_offline_action {
+            out.push(Violation::FanOfflineAction(v));
         }
         self.check_ordering(&mut out);
         if !(self.soc_min_centi_pct < self.soc_max_centi_pct
@@ -607,6 +614,23 @@ impl Config {
         if self.ntc_present_mask & REQUIRED_NTC_MASK != REQUIRED_NTC_MASK {
             out.push(Violation::MissingNtc(self.ntc_present_mask));
         }
+        if let CurrentProfile::Unknown(v) = self.current_profile {
+            out.push(Violation::CurrentProfile(v));
+        }
+    }
+
+    /// The RPM-calibration rules of §7 for one table with a valid count: a
+    /// set flag needs a nonzero RPM at every active point with a nonzero
+    /// duty; a clear flag needs every RPM 0.
+    fn check_calibration(&self, table: Table, active: &[FanPoint], out: &mut Vec<Violation>) {
+        if self.flags.rpm_calibrated(table) {
+            let rpm_missing = |p: &FanPoint| p.duty_pct != 0 && p.expected_rpm == 0;
+            if let Some(index) = active.iter().position(rpm_missing) {
+                out.push(Violation::CalibrationIncomplete { table, index });
+            }
+        } else if let Some(index) = active.iter().position(|p| p.expected_rpm != 0) {
+            out.push(Violation::RpmWithoutCalibration { table, index });
+        }
     }
 
     /// Count 2–8, inactive slots zero, active temperatures within the
@@ -660,6 +684,7 @@ impl Config {
             }
         }
         self.check_endpoints(table, active, out);
+        self.check_calibration(table, active, out);
     }
 
     /// Pi reading of "table endpoints consistent" (firmware-requests.md §6):
@@ -724,8 +749,8 @@ impl Config {
             dc("dis_ut_recover_dC", self.dis_ut_recover_deci_c),
         );
         below(
-            dc("dis_ot_recover_dC", self.dis_ot_recover_deci_c),
-            dc("dis_ot_trip_dC", self.dis_ot_trip_deci_c),
+            dc("batt_ot_recover_dC", self.batt_ot_recover_deci_c),
+            dc("batt_ot_trip_dC", self.batt_ot_trip_deci_c),
         );
         below(
             dc("air_recover_dC", self.air_recover_deci_c),
@@ -768,8 +793,8 @@ impl Config {
             ("chg_ot_recover_dC", self.chg_ot_recover_deci_c),
             ("dis_ut_trip_dC", self.dis_ut_trip_deci_c),
             ("dis_ut_recover_dC", self.dis_ut_recover_deci_c),
-            ("dis_ot_trip_dC", self.dis_ot_trip_deci_c),
-            ("dis_ot_recover_dC", self.dis_ot_recover_deci_c),
+            ("batt_ot_trip_dC", self.batt_ot_trip_deci_c),
+            ("batt_ot_recover_dC", self.batt_ot_recover_deci_c),
             ("terminal_ot_dC", self.terminal_ot_deci_c),
             ("air_ot_dC", self.air_ot_deci_c),
             ("air_recover_dC", self.air_recover_deci_c),
@@ -801,6 +826,20 @@ pub enum Violation {
     ZeroCapacity,
     /// NTC1, NTC2 or NTC3 missing from the mask.
     MissingNtc(u8),
+    /// `current_profile` not 0 or 1.
+    CurrentProfile(u8),
+    /// `fan_offline_action` not 0, 1 or 2.
+    FanOfflineAction(u8),
+    /// RPM flag set, but active point `index` has a nonzero duty and RPM 0.
+    CalibrationIncomplete {
+        table: Table,
+        index: usize,
+    },
+    /// RPM flag clear, but active point `index` has a nonzero RPM.
+    RpmWithoutCalibration {
+        table: Table,
+        index: usize,
+    },
     /// Count outside 2–8.
     PointCount {
         table: Table,
@@ -877,6 +916,18 @@ impl fmt::Display for Violation {
             }
             Violation::ZeroCapacity => f.write_str("capacity_mAh is 0"),
             Violation::MissingNtc(v) => write!(f, "ntc_present_mask {v:#04x} lacks NTC1-3"),
+            Violation::CurrentProfile(v) => write!(f, "current_profile {v}, must be 0 or 1"),
+            Violation::FanOfflineAction(v) => {
+                write!(f, "fan_offline_action {v}, must be 0, 1 or 2")
+            }
+            Violation::CalibrationIncomplete { table, index } => write!(
+                f,
+                "{table} RPM calibration flag set but point {index} has a duty and RPM 0"
+            ),
+            Violation::RpmWithoutCalibration { table, index } => write!(
+                f,
+                "{table} RPM calibration flag clear but point {index} has a nonzero RPM"
+            ),
             Violation::PointCount { table, count } => {
                 write!(f, "{table}_fan_count {count}, must be 2-8")
             }

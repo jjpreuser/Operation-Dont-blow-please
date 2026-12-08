@@ -172,7 +172,7 @@ fn cell_temperature_uses_the_charge_limits_while_charging() {
         (45.0, false, Level::Warning),
         (50.0, true, Level::Alarm), // chg_ot 50 °C
         (50.0, false, Level::Warning),
-        (55.0, false, Level::Alarm), // dis_ot 55 °C
+        (55.0, false, Level::Alarm), // batt_ot 55 °C
         (10.1, true, Level::Normal),
         (10.0, true, Level::Warning),
         (5.0, true, Level::Alarm), // chg_ut 5 °C

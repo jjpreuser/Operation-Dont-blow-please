@@ -24,7 +24,7 @@ The Pi controls the fans but the battery's safety does not depend on it (S11.27)
 | `fan_duty_pct`, `fan1_rpm`, `fan2_rpm`, control reason, E12 state, "calibration unavailable" | Live state → display, dashboard, samples (D3) |
 | Liveness flag | `uart_tx`: no heartbeat without it (DD-26) |
 
-CONFIG fields used (UART draft V2 §6–7): `battery_fan_on_dC` / `_off_dC` (300 / 270), `air_fan_on_dC` / `_off_dC` (350 / 320), `fan_min_pct` (30), `fan_speed_min_pct` (70), `fan_fault_ms` (5000), `fan_offline_action`, `fan_offline_ms`, `battery_fan_count` / `air_fan_count` (2–8 points), the two 8-point tables (temperature 0.1 °C, duty %, expected RPM) and `config_flags` bit 0 / bit 1 (RPM calibration valid per table).
+CONFIG fields used (UART draft §6–7): `battery_fan_on_dC` / `_off_dC` (300 / 270), `air_fan_on_dC` / `_off_dC` (350 / 320), `fan_min_pct` (30), `fan_speed_min_pct` (70), `fan_fault_ms` (5000), `fan_offline_action`, `fan_offline_ms`, `battery_fan_count` / `air_fan_count` (2–8 points), the two 8-point tables (temperature 0.1 °C, duty %, expected RPM) and `config_flags` bit 0 / bit 1 (RPM calibration valid per table).
 
 ## 2. When the loop runs
 

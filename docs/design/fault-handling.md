@@ -21,7 +21,7 @@ The MCU decides what a fault is. The Pi only records, shows and forwards it (S11
 
 ### Error codes (Table A)
 
-Copy of requirements Table A (§3.4) with the bit of UART draft V2 §5 (bit = code − 1, E01 = bit 0 … E19 = bit 18), for reading only: the software takes names, descriptions and severities from the one Table A source file (S4.1), which wins on any difference. Trip and recovery limits are in Table E and reach the Pi in CONFIG (DD-24).
+Copy of requirements Table A (§3.4) with the bit of UART draft §5 (V2 and V3) (bit = code − 1, E01 = bit 0 … E19 = bit 18), for reading only: the software takes names, descriptions and severities from the one Table A source file (S4.1), which wins on any difference. Trip and recovery limits are in Table E and reach the Pi in CONFIG (DD-24).
 
 Severity (Table A): **Warning** = logged and shown only. **Protection** = charging or discharging stopped, recovers automatically. **Latched protection** = charging or discharging stopped, explicit reset needed after the cause is removed. **Critical** = all outputs off, manual reset needed; shows the red banner (S8.10).
 
@@ -179,7 +179,7 @@ sequenceDiagram
 
 - The Pi never clears a fault itself; only the MCU does, and the fault flags show it.
 - "Accepted" means the MCU passed its checks, not that outputs are on; the bitmap shows the actual result within 100 ms.
-- `request_id` is nonzero and increases; the last one is stored in `core_state` so a restarted core never reuses an id (UART draft §8 leaves the policy to the Pi).
+- `request_id` is nonzero and increases; the last one is stored in `core_state` so a restarted core never reuses an id (UART draft §8 leaves the policy to the Pi; firmware agreed, review reply Q11). Id 0 is reserved: the MCU discards it without an answer. A new press after "no answer" reuses the unanswered id while the MCU identity is unchanged (DD-110, proposed).
 - Resets with the BMS button are seen only as faults clearing. A reset source field in the telemetry would let the Pi log them too (DD-38, optional, not in the UART draft). The E-stop relay reset stays physical (E7.5).
 - The PIN is asked once, at the Admin login, not with each action (DD-103): S9.12's "confirmation dialog and a PIN" is the login plus the dialog. The session ends on Lock, on leaving the Admin page or after 2 min without a touch (laptop: 10 min without a request); wrong tries and the lock are shared by both screens.
 - The PIN is asked once, at the Admin login, not with each action (DD-103): S9.12's "confirmation dialog and a PIN" is the login plus the dialog. The session ends on Lock, on leaving the Admin page or after 2 min without a touch (laptop: 10 min without a request); wrong tries and the lock are shared by both screens.

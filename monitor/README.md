@@ -14,7 +14,7 @@ in [`docs/testing/test-plan.md`](../docs/testing/test-plan.md).
 
 | Crate | What it is |
 |---|---|
-| [`protocol`](protocol/) | The MCU ↔ Pi UART protocol V2 (version `0x03`): frames, CRC-16, typed messages, CONFIG decoding and checks. No I/O, no dependencies. `reference` holds the UART draft's example frames; the `sim` feature adds `SimMcu`, a simulated MCU end of the link. |
+| [`protocol`](protocol/) | The MCU ↔ Pi UART protocol, draft V3 (version `0x03`): frames, CRC-16, typed messages, CONFIG decoding and checks. No I/O, no dependencies. `reference` holds the UART draft's example frames; the `sim` feature adds `SimMcu`, a simulated MCU end of the link. |
 | [`bess-core`](bess-core/) | The core service: link supervisor, fan duty, live state, event detector, the SQLite log, one tokio task per box of the architecture, and the `bess-core` binary. |
 | [`bess-display`](bess-display/) | The egui touchscreen app with the six D14 pages (Overview, Cells, Graphs, Faults, System, Admin; `docs/design/screen-layout.md`). For now a preview: it runs the real core against a demo MCU, with demo controls beside the screen. |
 

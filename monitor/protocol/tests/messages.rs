@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{CONFIG, CONFIG_REQUEST, HEARTBEAT, TELEMETRY_CORRECTED, TELEMETRY_PUBLISHED, hex};
+use common::{CONFIG, CONFIG_REQUEST, HEARTBEAT, TELEMETRY, hex};
 use protocol::frame::{Direction, MessageId};
 use protocol::messages::{
     AckStatus, CONFIG_LEN, ConfigAck, DecodeError, FaultBits, FaultCode, FaultReset, Heartbeat,
@@ -69,19 +69,8 @@ fn check_reference_values(t: Telemetry) {
 }
 
 #[test]
-fn reference_telemetry_as_published() {
-    let t = telemetry(decode_frame(&hex(TELEMETRY_PUBLISHED), Direction::McuToPi));
-    check_reference_values(t);
-    // Validity 0x07DF: what the bits say, not what the draft's text says
-    // (firmware-requests.md §4).
-    assert_eq!(t.validity, Validity(0x07DF));
-    assert_eq!(t.valid_pack_current_10ma(), None);
-    assert_eq!(t.valid_temperature_deci_c(3), Some(0));
-}
-
-#[test]
-fn reference_telemetry_corrected() {
-    let t = telemetry(decode_frame(&hex(TELEMETRY_CORRECTED), Direction::McuToPi));
+fn reference_telemetry() {
+    let t = telemetry(decode_frame(&hex(TELEMETRY), Direction::McuToPi));
     check_reference_values(t);
     assert_eq!(t.validity, Validity(0x05FF));
     assert_eq!(t.valid_pack_current_10ma(), Some(-150));
@@ -90,11 +79,9 @@ fn reference_telemetry_corrected() {
 
 #[test]
 fn reference_telemetry_re_encodes_exactly() {
-    for reference in [TELEMETRY_PUBLISHED, TELEMETRY_CORRECTED] {
-        let bytes = hex(reference);
-        let message = decode_frame(&bytes, Direction::McuToPi);
-        assert_eq!(message.encode(0), bytes);
-    }
+    let bytes = hex(TELEMETRY);
+    let message = decode_frame(&bytes, Direction::McuToPi);
+    assert_eq!(message.encode(0), bytes);
 }
 
 #[test]
