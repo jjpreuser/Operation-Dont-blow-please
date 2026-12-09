@@ -98,6 +98,13 @@ impl fmt::Display for Reason {
     }
 }
 
+/// The number of fans, each on its own controller (DD-86).
+pub const FANS: usize = 2;
+
+/// The measured speed per fan, rpm, fan 1 first; `None` = not known (no
+/// controller, or it cannot be read).
+pub type FanSpeeds = [Option<u16>; FANS];
+
 /// One evaluation's result: the duty for both fans and the rule that set it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FanDemand {

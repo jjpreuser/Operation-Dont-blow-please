@@ -106,7 +106,7 @@ impl Preview {
 /// Outside a tokio runtime, or when the OS cannot start a thread.
 #[must_use]
 pub fn start(db: Option<PathBuf>) -> Preview {
-    start_on(db, None, None, None)
+    start_on(db, None, None, Vec::new())
 }
 
 /// How long `WAIT_CONFIG` waits for the MCU's CONFIG before the Expo 3
@@ -117,8 +117,9 @@ pub const FALLBACK_WAIT: Duration = Duration::from_secs(5);
 /// Starts the core on the MCU UART `port` (from [`open_port`]) instead
 /// of the demo MCU (Expo 3, DD-109). With `fallback`, the link installs
 /// the built-in V3 example CONFIG ([`expo_fallback_config`]) when the MCU
-/// sends none within [`FALLBACK_WAIT`]. With `fan` (from [`open_fan`]),
-/// `fan_controller` drives that EMC2101 with its duty.
+/// sends none within [`FALLBACK_WAIT`]. With `fan` (from [`open_fan`], fan
+/// 1 first), `fan_controller` drives those EMC2101s with its duty and reads
+/// their speeds.
 ///
 /// # Panics
 ///
@@ -128,7 +129,7 @@ pub fn start_serial(
     db: Option<PathBuf>,
     port: std::fs::File,
     fallback: bool,
-    fan: Option<Box<dyn FanOutput>>,
+    fan: Vec<Box<dyn FanOutput>>,
 ) -> Preview {
     let fallback = fallback.then(|| (expo_fallback_config(), FALLBACK_WAIT));
     start_on(db, Some(port), fallback, fan)
@@ -157,8 +158,8 @@ pub fn open_port(device: &Path) -> Result<std::fs::File, String> {
     ))
 }
 
-/// Opens the EMC2101 of the one Expo 3 fan on the I2C bus `device`, for
-/// example `/dev/i2c-1` (DD-109). The chip is first written when the core
+/// Opens the EMC2101 of an Expo 3 fan on the I2C bus `device`, for
+/// example `/dev/i2c-1` for fan 1 and `/dev/i2c-3` for fan 2 (DD-86, DD-109). The chip is first written when the core
 /// runs, so a missing chip shows up as a logged write failure.
 ///
 /// # Errors
@@ -189,7 +190,7 @@ fn start_on(
     db: Option<PathBuf>,
     port: Option<std::fs::File>,
     fallback: Option<(Config, Duration)>,
-    fan: Option<Box<dyn FanOutput>>,
+    fan: Vec<Box<dyn FanOutput>>,
 ) -> Preview {
     let tz = TimeZone::system();
     let (store, startup, db, db_error) = open_store(db);
@@ -215,7 +216,7 @@ fn start_on(
     if let Some((config, after)) = fallback {
         core = core.with_fallback_config(config, after);
     }
-    if let Some(output) = fan {
+    for output in fan {
         core = core.with_fan_output(output);
     }
     if let Some(path) = &db {

@@ -503,6 +503,7 @@ fn login(k: &mut Kit, area: Rect, st: &mut State, toast: &mut Option<String>) {
 fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mut u8) -> f32 {
     let cw = (w - 14.0) / 2.0;
     let kv = |a: &str, b: String| (a.to_owned(), b);
+    let speed = |r: Option<u16>| r.map_or_else(|| "--".to_owned(), |r| format!("{r} rpm"));
     let identity = ctx.link.identity.map_or_else(
         || "--".to_owned(),
         |i| format!("boot {} · revision {}", i.boot_counter, i.config_revision),
@@ -535,13 +536,9 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
             "Control reason",
             fan.map_or_else(|| "--".to_owned(), |f| f.reason.to_string()),
         ),
-        kv(
-            "Speed",
-            ctx.live
-                .fan_rpm
-                .map_or_else(|| "--".to_owned(), |r| format!("{r} rpm")),
-        ),
-        kv("Setup", "1 fan, battery curve only (Expo 3)".to_owned()),
+        kv("Fan 1", speed(ctx.live.fan_rpm[0])),
+        kv("Fan 2", speed(ctx.live.fan_rpm[1])),
+        kv("Curve", "battery only (Expo 3)".to_owned()),
     ];
     let c = &ctx.status.clock;
     let ntp = match &c.reading.chrony {
@@ -583,7 +580,7 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
     let mut left = 0.0;
     for (title, rows) in [
         ("Link", &link[..]),
-        ("Fan", &fans[..]),
+        ("Fans", &fans[..]),
         ("Clock", &clock[..]),
         ("Network", &network[..]),
     ] {

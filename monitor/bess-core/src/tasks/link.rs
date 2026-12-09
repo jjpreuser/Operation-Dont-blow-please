@@ -18,7 +18,7 @@
 
 use super::hub::{Clock, FrameKind, McuFrame, RxFrame, Sampled, SharedRing, now, send_db};
 use crate::db::{NewEvent, SystemType};
-use crate::fan::FanDemand;
+use crate::fan::{FanDemand, FanSpeeds};
 use crate::link::{LinkEvent, LinkState, LinkSupervisor, LinkView, Output};
 use crate::sample::Sample;
 use crate::signals::Signals;
@@ -82,7 +82,7 @@ impl LinkTask {
 
     /// One frame from `uart_rx`. `fan` is the duty now and `rpm` the
     /// measured fan speed, both stored with the sample (S10.3, DD-58).
-    pub fn on_frame(&mut self, rx: &RxFrame, fan: Option<FanDemand>, rpm: Option<u16>) -> LinkStep {
+    pub fn on_frame(&mut self, rx: &RxFrame, fan: Option<FanDemand>, rpm: FanSpeeds) -> LinkStep {
         let mut step = LinkStep::default();
         if let Some(message) = &rx.message {
             let outputs = self.sup.on_message(rx.at, message);
@@ -124,15 +124,14 @@ impl LinkTask {
     }
 
     /// Measurements only with the installed CONFIG, only ONLINE (S2.4,
-    /// DD-69). Expo 3 (DD-109): one fan, so its speed is `fan1_rpm` and
-    /// `fan2_rpm` stays empty.
-    fn signals(&self, t: &Telemetry, fan: Option<FanDemand>, rpm: Option<u16>) -> Option<Signals> {
+    /// DD-69).
+    fn signals(&self, t: &Telemetry, fan: Option<FanDemand>, rpm: FanSpeeds) -> Option<Signals> {
         let config = self.sup.config().filter(|_| self.sup.shows_values())?;
         Some(Signals {
             sample: Sample::from_telemetry(t, config.ntc_present_mask),
             fan_duty_pct: fan.map(|f| f64::from(f.duty_pct)),
-            fan1_rpm: rpm.map(f64::from),
-            fan2_rpm: None,
+            fan1_rpm: rpm[0].map(f64::from),
+            fan2_rpm: rpm[1].map(f64::from),
         })
     }
 
@@ -257,8 +256,8 @@ pub struct LinkIo {
     pub samples: broadcast::Sender<Sampled>,
     pub ring: SharedRing,
     pub fan: watch::Receiver<Option<FanDemand>>,
-    /// The measured fan speed from `fan_controller`, rpm.
-    pub rpm: watch::Receiver<Option<u16>>,
+    /// The measured fan speeds from `fan_controller`.
+    pub rpm: watch::Receiver<FanSpeeds>,
     pub db: std::sync::mpsc::Sender<DbCommand>,
 }
 
@@ -341,7 +340,7 @@ mod tests {
         let mut db = Vec::new();
         for s in 0..=5 {
             let at = t0 + Duration::from_secs(s);
-            db.extend(task.on_frame(&telemetry(at, utc), None, None).db);
+            db.extend(task.on_frame(&telemetry(at, utc), None, [None; 2]).db);
             db.extend(task.poll(at, Some(utc)).db);
         }
         assert_eq!(task.view().state, LinkState::Online);

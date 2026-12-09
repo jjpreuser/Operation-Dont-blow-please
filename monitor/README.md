@@ -144,21 +144,24 @@ cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --da
 cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --data ~/bess-expo
 ```
 
-- One fan, driven by the core: `--fan-i2c DEVICE` (with `--serial` only)
-  opens the EMC2101 on that I2C bus (fan 1: `/dev/i2c-1`, wiring in
-  `docs/design/pi-pinout.md`). `fan_controller` writes its duty on every run
-  (≈ 5.8 kHz, 62 steps, DD-57), reads it back and initialises the chip again
-  after a reset. A failed write is logged on stderr and stops the HEARTBEAT
-  (DD-51) until a write works again. After every write the fan speed is
-  read from the EMC2101 tach (the 4-wire fan on the breakout's fan header,
-  ALERT/TACH pin set as tach input; rpm = 5 400 000 / count, 2 pulses/rev)
-  and shown on Overview, Graphs (Fan) and Admin, and stored as `fan1_rpm`;
-  a failed read is logged once and shows `--`. No E12 and no dead-fan rule
-  yet. The fan is not set to 100 % when the app stops (DD-59 is not in this build):
-  the EMC2101 keeps the last duty.
+- Two fans, driven by the core: `--fan-i2c DEVICE` (with `--serial` only,
+  once per fan, fan 1 first) opens the EMC2101 on that I2C bus (fan 1:
+  `/dev/i2c-1`, fan 2: `/dev/i2c-3` with `dtoverlay=i2c3`, DD-86; wiring in
+  `docs/design/pi-pinout.md`). `fan_controller` writes the same duty to
+  both on every run (≈ 5.8 kHz, 62 steps, DD-57), reads it back and
+  initialises a chip again after a reset. A failed write to either is
+  logged on stderr (with the fan number) and stops the HEARTBEAT (DD-51)
+  until the writes work again. After every write each fan's speed is read
+  from its EMC2101 tach (the 4-wire fan on the breakout's fan header,
+  ALERT/TACH pin set as tach input; rpm = 5 400 000 / count, 2 pulses/rev),
+  shown on Overview, Graphs (Fans) and Admin, and stored as `fan1_rpm` /
+  `fan2_rpm`; a failed read is logged once and shows `--`. One `--fan-i2c`
+  drives fan 1 only. No E12 and no dead-fan rule yet. The fans are not set
+  to 100 % when the app stops (DD-59 is not in this build): the EMC2101s
+  keep the last duty.
 
 ```sh
-cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --fan-i2c /dev/i2c-1 --data ~/bess-expo
+cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --fan-i2c /dev/i2c-1 --fan-i2c /dev/i2c-3 --data ~/bess-expo
 ```
 
 `--serial` turns the demo panel off (the demo MCU is not connected) and

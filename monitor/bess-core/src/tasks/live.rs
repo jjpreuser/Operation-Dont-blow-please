@@ -10,7 +10,7 @@
 
 use super::hub::McuFrame;
 use crate::colour::WarningLevels;
-use crate::fan::FanDemand;
+use crate::fan::{FANS, FanDemand, FanSpeeds};
 use crate::link::LinkView;
 use crate::live::{LiveState, LiveTracker};
 use tokio::sync::broadcast::error::RecvError;
@@ -38,7 +38,7 @@ impl LiveTask {
 
     /// The screen contents with the link and the fan duty and speed now.
     #[must_use]
-    pub fn view(&self, link: &LinkView, fan: Option<FanDemand>, rpm: Option<u16>) -> LiveState {
+    pub fn view(&self, link: &LinkView, fan: Option<FanDemand>, rpm: FanSpeeds) -> LiveState {
         self.tracker.view(link, fan, rpm, &self.warn)
     }
 }
@@ -46,7 +46,7 @@ impl LiveTask {
 /// What the screen shows at core start: OFFLINE, nothing known.
 #[must_use]
 pub fn initial() -> LiveState {
-    LiveTask::new().view(&LinkView::default(), None, None)
+    LiveTask::new().view(&LinkView::default(), None, [None; FANS])
 }
 
 /// The channels of the `live_state` task.
@@ -55,7 +55,7 @@ pub struct LiveIo {
     pub frames: broadcast::Receiver<McuFrame>,
     pub link: watch::Receiver<LinkView>,
     pub fan: watch::Receiver<Option<FanDemand>>,
-    pub rpm: watch::Receiver<Option<u16>>,
+    pub rpm: watch::Receiver<FanSpeeds>,
     pub live: watch::Sender<LiveState>,
 }
 

@@ -16,7 +16,7 @@
 
 use crate::colour::{SampleLevels, WarningLevels, levels};
 use crate::db::capacity_ah;
-use crate::fan::FanDemand;
+use crate::fan::{FanDemand, FanSpeeds};
 use crate::faults::{self, FaultInfo};
 use crate::link::{LinkState, LinkView};
 use crate::sample::Sample;
@@ -48,9 +48,9 @@ pub struct LiveState {
     /// Red banner: a Critical fault is active (S8.10); stays while OFFLINE.
     pub critical_banner: bool,
     pub fan: Option<FanDemand>,
-    /// Measured fan speed, rpm (Expo 3: one fan on the EMC2101 tach,
+    /// Measured speed per fan, rpm (Expo 3: each fan on its EMC2101 tach,
     /// DD-109); `None` when not read.
-    pub fan_rpm: Option<u16>,
+    pub fan_rpm: FanSpeeds,
     /// Firmware of the installed CONFIG.
     pub firmware: Option<FirmwareVersion>,
     /// Rated capacity from the installed CONFIG, Ah.
@@ -98,7 +98,7 @@ impl LiveTracker {
         &self,
         link: &LinkView,
         fan: Option<FanDemand>,
-        fan_rpm: Option<u16>,
+        fan_rpm: FanSpeeds,
         warn: &WarningLevels,
     ) -> LiveState {
         let state = link.state;

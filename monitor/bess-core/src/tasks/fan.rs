@@ -9,19 +9,20 @@
 //! the fan output when there is one, and publishes the time it last ran,
 //! which `uart_tx` checks before every HEARTBEAT (DD-26).
 //!
-//! Expo 3 build (DD-109): the output is one EMC2101 driving one fan
-//! ([`crate::emc2101`]), written on every run (DD-51). A failed write does
-//! not feed the liveness time, so the HEARTBEAT stops as DD-51 asks; the
-//! next run tries again. Logged on stderr when the write starts failing,
-//! when the chip is (re)initialised and when it works again. After every
-//! write that worked the fan speed is read from the chip's tach and
-//! published on its own `watch` (`None` = not known: no output, a failed
-//! write or a failed read), for the live state and `fan1_rpm` in the
-//! samples (DD-58). A failed read is logged once, like a failed write.
+//! Expo 3 build (DD-109): the outputs are up to [`FANS`] EMC2101s, one per
+//! fan ([`crate::emc2101`], DD-86), each written with the same duty on
+//! every run (D4, DD-51). A failed write to either does not feed the
+//! liveness time, so the HEARTBEAT stops as DD-51 asks; the next run tries
+//! again. Logged on stderr, per fan, when a write starts failing, when a
+//! chip is (re)initialised and when it works again. After every write that
+//! worked that fan's speed is read from its chip's tach; both speeds are
+//! published on their own `watch` ([`FanSpeeds`], `None` = not known: no
+//! output, a failed write or a failed read), for the live state and
+//! `fan1_rpm` / `fan2_rpm` in the samples (DD-58). A failed read is logged
+//! once, like a failed write.
 //!
 //! Not in the Expo build: E12 and the dead-fan rule (DD-54, DD-84 to
-//! DD-86: one fan, nothing to compare with yet), the 100 % write on exit
-//! (DD-59).
+//! DD-86), the 100 % write on exit (DD-59).
 
 use super::hub::{McuFrame, TICK, now};
 use crate::emc2101::{self, Bus, Emc2101, Written};
@@ -31,6 +32,8 @@ use protocol::messages::Telemetry;
 use std::time::Instant;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
+
+pub use crate::fan::{FANS, FanSpeeds};
 
 /// Where the duty goes: the fan controller chip.
 pub trait FanOutput: Send + std::fmt::Debug {
@@ -66,10 +69,11 @@ pub struct FanTask {
     /// The latest valid frame, kept as the live state keeps it: only while
     /// the link uses the fault bitmap (DD-69).
     frame: Option<Telemetry>,
-    /// The output failed on the last write (so a failure is logged once).
-    failing: bool,
-    /// The last tach read failed (logged once, as `failing`).
-    rpm_failing: bool,
+    /// Per fan: the output failed on the last write (so a failure is
+    /// logged once).
+    failing: [bool; FANS],
+    /// Per fan: the last tach read failed (logged once, as `failing`).
+    rpm_failing: [bool; FANS],
 }
 
 impl FanTask {
@@ -97,32 +101,51 @@ impl FanTask {
         )
     }
 
-    /// Takes the result of one output write: whether the duty reached the
-    /// fan (and so the liveness time may be fed, DD-51), and the line to log,
-    /// if any.
-    pub fn on_write(&mut self, result: &Result<Written, emc2101::Error>) -> (bool, Option<String>) {
-        let was_failing = std::mem::replace(&mut self.failing, result.is_err());
+    /// Takes the result of one output write to `fan` (0 = fan 1): whether
+    /// the duty reached that fan (the liveness time may only be fed when it
+    /// reached every fan, DD-51), and the line to log, if any.
+    ///
+    /// # Panics
+    ///
+    /// `fan` is not below [`FANS`].
+    pub fn on_write(
+        &mut self,
+        fan: usize,
+        result: &Result<Written, emc2101::Error>,
+    ) -> (bool, Option<String>) {
+        let was_failing = std::mem::replace(&mut self.failing[fan], result.is_err());
+        let n = fan + 1;
         let line = match result {
-            Err(e) if !was_failing => Some(format!("fan_controller: fan output failed: {e}")),
-            Ok(Written::Reinitialised) => Some("fan_controller: EMC2101 initialised".to_owned()),
+            Err(e) if !was_failing => Some(format!("fan_controller: fan {n} output failed: {e}")),
+            Ok(Written::Reinitialised) => {
+                Some(format!("fan_controller: fan {n} EMC2101 initialised"))
+            }
             Ok(Written::Written) if was_failing => {
-                Some("fan_controller: fan output works again".to_owned())
+                Some(format!("fan_controller: fan {n} output works again"))
             }
             Err(_) | Ok(Written::Written) => None,
         };
         (result.is_ok(), line)
     }
 
-    /// Takes the result of one tach read: the speed to publish (`None` when
-    /// the read failed) and the line to log, if any.
+    /// Takes the result of one tach read of `fan` (0 = fan 1): the speed to
+    /// publish (`None` when the read failed) and the line to log, if any.
+    ///
+    /// # Panics
+    ///
+    /// `fan` is not below [`FANS`].
     pub fn on_rpm(
         &mut self,
+        fan: usize,
         result: &Result<u16, emc2101::Error>,
     ) -> (Option<u16>, Option<String>) {
-        let was_failing = std::mem::replace(&mut self.rpm_failing, result.is_err());
+        let was_failing = std::mem::replace(&mut self.rpm_failing[fan], result.is_err());
+        let n = fan + 1;
         let line = match result {
-            Err(e) if !was_failing => Some(format!("fan_controller: fan speed read failed: {e}")),
-            Ok(_) if was_failing => Some("fan_controller: fan speed read works again".to_owned()),
+            Err(e) if !was_failing => {
+                Some(format!("fan_controller: fan {n} speed read failed: {e}"))
+            }
+            Ok(_) if was_failing => Some(format!("fan_controller: fan {n} speed read works again")),
             Err(_) | Ok(_) => None,
         };
         (result.as_ref().ok().copied(), line)
@@ -138,10 +161,11 @@ pub struct FanIo {
     /// When the task last evaluated the rules and the duty reached the fan
     /// (the DD-26 gate).
     pub alive: watch::Sender<Instant>,
-    /// The measured fan speed, rpm; `None` = not known.
-    pub rpm: watch::Sender<Option<u16>>,
-    /// The fan controller chip; `None` = no fan output (preview, tests).
-    pub output: Option<Box<dyn FanOutput>>,
+    /// The measured fan speeds.
+    pub rpm: watch::Sender<FanSpeeds>,
+    /// The fan controller chips, fan 1 first; empty = no fan output
+    /// (preview, tests). Only the first [`FANS`] are driven.
+    pub outputs: Vec<Box<dyn FanOutput>>,
 }
 
 /// Runs the task until `link_supervisor` stops.
@@ -166,26 +190,23 @@ pub async fn run(mut task: FanTask, mut io: FanIo) {
             *d = Some(demand);
             changed
         });
-        let (reached, rpm) = match io.output.as_mut() {
-            None => (true, None),
-            Some(output) => {
-                // A few bytes at 100 kHz: well under a millisecond.
-                let (ok, message) = task.on_write(&output.write(demand.duty_pct));
+        let mut reached = true;
+        let mut rpm: FanSpeeds = [None; FANS];
+        for (fan, output) in io.outputs.iter_mut().take(FANS).enumerate() {
+            // A few bytes at 100 kHz per chip: well under a millisecond.
+            let (ok, message) = task.on_write(fan, &output.write(demand.duty_pct));
+            if let Some(message) = message {
+                eprintln!("{message}");
+            }
+            reached &= ok;
+            if ok {
+                let (speed, message) = task.on_rpm(fan, &output.read_rpm());
                 if let Some(message) = message {
                     eprintln!("{message}");
                 }
-                let rpm = if ok {
-                    let (rpm, message) = task.on_rpm(&output.read_rpm());
-                    if let Some(message) = message {
-                        eprintln!("{message}");
-                    }
-                    rpm
-                } else {
-                    None
-                };
-                (ok, rpm)
+                rpm[fan] = speed;
             }
-        };
+        }
         io.rpm.send_if_modified(|r| {
             let changed = *r != rpm;
             *r = rpm;
@@ -206,63 +227,106 @@ mod tests {
         Err(emc2101::Error::Bus(io::Error::other("no ACK")))
     }
 
+    fn read_error() -> Result<u16, emc2101::Error> {
+        Err(emc2101::Error::Bus(io::Error::other("no ACK")))
+    }
+
     #[test]
     fn a_failure_is_logged_once_and_blocks_the_liveness() {
         let mut task = FanTask::new();
         assert_eq!(
-            task.on_write(&Ok(Written::Reinitialised)),
-            (true, Some("fan_controller: EMC2101 initialised".to_owned()))
+            task.on_write(0, &Ok(Written::Reinitialised)),
+            (
+                true,
+                Some("fan_controller: fan 1 EMC2101 initialised".to_owned())
+            )
         );
-        assert_eq!(task.on_write(&Ok(Written::Written)), (true, None));
-        let (ok, line) = task.on_write(&bus_error());
-        assert!(!ok);
+        assert_eq!(task.on_write(0, &Ok(Written::Written)), (true, None));
         assert_eq!(
-            line.as_deref(),
-            Some("fan_controller: fan output failed: I2C: no ACK")
+            task.on_write(0, &bus_error()),
+            (
+                false,
+                Some("fan_controller: fan 1 output failed: I2C: no ACK".to_owned())
+            )
         );
-        assert_eq!(task.on_write(&bus_error()), (false, None));
+        assert_eq!(task.on_write(0, &bus_error()), (false, None));
     }
 
     #[test]
     fn recovery_is_logged() {
         let mut task = FanTask::new();
-        let _ = task.on_write(&bus_error());
+        let _ = task.on_write(0, &bus_error());
         assert_eq!(
-            task.on_write(&Ok(Written::Written)),
+            task.on_write(0, &Ok(Written::Written)),
             (
                 true,
-                Some("fan_controller: fan output works again".to_owned())
+                Some("fan_controller: fan 1 output works again".to_owned())
             )
         );
-        let _ = task.on_write(&bus_error());
+        let _ = task.on_write(0, &bus_error());
         assert_eq!(
-            task.on_write(&Ok(Written::Reinitialised)),
-            (true, Some("fan_controller: EMC2101 initialised".to_owned()))
+            task.on_write(0, &Ok(Written::Reinitialised)),
+            (
+                true,
+                Some("fan_controller: fan 1 EMC2101 initialised".to_owned())
+            )
         );
-        assert_eq!(task.on_write(&Ok(Written::Written)), (true, None));
+        assert_eq!(task.on_write(0, &Ok(Written::Written)), (true, None));
+    }
+
+    #[test]
+    fn each_fan_is_logged_on_its_own() {
+        let mut task = FanTask::new();
+        let _ = task.on_write(0, &Ok(Written::Reinitialised));
+        let _ = task.on_write(1, &Ok(Written::Reinitialised));
+        // Fan 2 fails: logged once, under its own number; fan 1 stays quiet.
+        assert_eq!(
+            task.on_write(1, &bus_error()),
+            (
+                false,
+                Some("fan_controller: fan 2 output failed: I2C: no ACK".to_owned())
+            )
+        );
+        assert_eq!(task.on_write(0, &Ok(Written::Written)), (true, None));
+        assert_eq!(task.on_write(1, &bus_error()), (false, None));
+        assert_eq!(
+            task.on_write(1, &Ok(Written::Written)),
+            (
+                true,
+                Some("fan_controller: fan 2 output works again".to_owned())
+            )
+        );
+        // A failing fan 2 tach does not hide the speed of fan 1.
+        assert_eq!(
+            task.on_rpm(1, &read_error()),
+            (
+                None,
+                Some("fan_controller: fan 2 speed read failed: I2C: no ACK".to_owned())
+            )
+        );
+        assert_eq!(task.on_rpm(0, &Ok(1500)), (Some(1500), None));
     }
 
     #[test]
     fn a_speed_read_failure_is_logged_once_and_gives_no_speed() {
         let mut task = FanTask::new();
-        assert_eq!(task.on_rpm(&Ok(1500)), (Some(1500), None));
-        assert_eq!(task.on_rpm(&Ok(0)), (Some(0), None));
-        let failed = || Err(emc2101::Error::Bus(io::Error::other("no ACK")));
+        assert_eq!(task.on_rpm(0, &Ok(1500)), (Some(1500), None));
+        assert_eq!(task.on_rpm(0, &Ok(0)), (Some(0), None));
         assert_eq!(
-            task.on_rpm(&failed()),
+            task.on_rpm(0, &read_error()),
             (
                 None,
-                Some("fan_controller: fan speed read failed: I2C: no ACK".to_owned())
+                Some("fan_controller: fan 1 speed read failed: I2C: no ACK".to_owned())
             )
         );
-        assert_eq!(task.on_rpm(&failed()), (None, None));
+        assert_eq!(task.on_rpm(0, &read_error()), (None, None));
         assert_eq!(
-            task.on_rpm(&Ok(1490)),
+            task.on_rpm(0, &Ok(1490)),
             (
                 Some(1490),
-                Some("fan_controller: fan speed read works again".to_owned())
+                Some("fan_controller: fan 1 speed read works again".to_owned())
             )
         );
-        assert_eq!(task.on_rpm(&Ok(1490)), (Some(1490), None));
+        assert_eq!(task.on_rpm(0, &Ok(1490)), (Some(1490), None));
     }
 }

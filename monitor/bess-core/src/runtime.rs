@@ -195,8 +195,9 @@ pub struct Core {
     backup: Option<(BackupSettings, Option<Timestamp>)>,
     /// Expo 3 fallback CONFIG and its wait (DD-109); `None` in production.
     fallback: Option<(Config, Duration)>,
-    /// The fan controller chip (Expo 3, DD-109); `None` = no fan output.
-    fan_output: Option<Box<dyn FanOutput>>,
+    /// The fan controller chips, fan 1 first (Expo 3, DD-109); empty = no
+    /// fan output.
+    fan_outputs: Vec<Box<dyn FanOutput>>,
 }
 
 impl Core {
@@ -221,7 +222,7 @@ impl Core {
             ring: SharedRing::new(),
             backup: None,
             fallback: None,
-            fan_output: None,
+            fan_outputs: Vec::new(),
         }
     }
 
@@ -236,11 +237,13 @@ impl Core {
     }
 
     /// Expo 3 (DD-109): `fan_controller` writes its duty to `output` on
-    /// every run (one EMC2101, [`crate::emc2101`]). Without this call the
-    /// duty is only shown and stored.
+    /// every run and reads that fan's speed (one EMC2101 per fan,
+    /// [`crate::emc2101`], DD-86). Call once per fan, fan 1 first; only the
+    /// first [`fan::FANS`] are driven. Without this call the duty is only
+    /// shown and stored.
     #[must_use]
     pub fn with_fan_output(mut self, output: Box<dyn FanOutput>) -> Core {
-        self.fan_output = Some(output);
+        self.fan_outputs.push(output);
         self
     }
 
@@ -318,7 +321,7 @@ impl Core {
         let (frames, _) = broadcast::channel(BROADCAST);
         let (samples, samples_rx) = broadcast::channel(BROADCAST);
         let (demand, demand_rx) = watch::channel(None);
-        let (rpm, rpm_rx) = watch::channel(None);
+        let (rpm, rpm_rx) = watch::channel([None; fan::FANS]);
         let (alive, alive_rx) = watch::channel(start);
         let (snapshot_done, snapshot_rx) = tmpsc::channel(QUEUE);
         // Every receiver exists before the first frame is sent.
@@ -328,7 +331,7 @@ impl Core {
             demand,
             alive,
             rpm,
-            output: self.fan_output,
+            outputs: self.fan_outputs,
         };
         let live_io = LiveIo {
             frames: frames.subscribe(),

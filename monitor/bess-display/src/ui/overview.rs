@@ -216,7 +216,7 @@ pub fn show(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, page: &mut Pag
     k.text_fit(
         fans_r.min + vec2(16.0, 10.0),
         Align2::LEFT_TOP,
-        &format!("Fan · {reason}"),
+        &format!("Fans · {reason}"),
         22.0,
         lab,
         fans_r.width() - 32.0,
@@ -232,11 +232,15 @@ pub fn show(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, page: &mut Pag
         34.0,
         text,
     );
-    // Expo 3 (DD-109): one fan, its speed from the EMC2101 tach.
-    let (rpm, rpm_colour) = ctx.live.fan_rpm.map_or_else(
-        || ("-- rpm".to_owned(), kit::GREY),
-        |r| (format!("{r} rpm"), text),
-    );
+    // Expo 3 (DD-109): each fan's speed from its EMC2101 tach.
+    let speed = |r: Option<u16>| r.map_or_else(|| "--".to_owned(), |r| r.to_string());
+    let [fan1, fan2] = ctx.live.fan_rpm;
+    let rpm = format!("{} / {} rpm", speed(fan1), speed(fan2));
+    let rpm_colour = if fan1.is_some() || fan2.is_some() {
+        text
+    } else {
+        kit::GREY
+    };
     k.text(
         pos2(d.right() + 14.0, fans_r.top() + 68.0),
         Align2::LEFT_CENTER,

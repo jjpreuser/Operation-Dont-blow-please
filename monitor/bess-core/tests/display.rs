@@ -384,8 +384,12 @@ impl Bench {
     }
 
     fn view(&self) -> bess_core::live::LiveState {
-        self.live
-            .view(&self.link.view(), None, None, &WarningLevels::default())
+        self.live.view(
+            &self.link.view(),
+            None,
+            [None; 2],
+            &WarningLevels::default(),
+        )
     }
 }
 
