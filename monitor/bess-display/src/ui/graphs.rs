@@ -118,12 +118,9 @@ const GROUPS: [Group; 6] = [
         soh: false,
     },
     Group {
-        label: "Fans",
-        lines: &[
-            line(12, "Duty", "%", 0, 0, false),
-            line(13, "Fan 1", "rpm", 0, 1, true),
-            line(14, "Fan 2", "rpm", 0, 2, true),
-        ],
+        // Expo 3 (DD-109): one fan without a tach, so the duty only.
+        label: "Fan",
+        lines: &[line(12, "Duty", "%", 0, 0, false)],
         fixed: None,
         soh: false,
     },

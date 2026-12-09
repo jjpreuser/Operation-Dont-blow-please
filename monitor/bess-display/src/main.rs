@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! bess-display [--kiosk] [--data DIR] [--screenshots DIR] [--serial DEVICE] [--demo]
-//!              [--fallback-config]
+//!              [--fallback-config] [--fan-i2c DEVICE]
 //! ```
 //!
 //! Expo 3 build (DD-109, branch `expo/expo-3`): `--serial DEVICE` runs the
@@ -22,6 +22,9 @@
 //! example CONFIG when the MCU answers no `CONFIG_REQUEST` within 5 s, so
 //! the link goes ONLINE on TELEMETRY alone (a workaround until the MCU
 //! sends CONFIG).
+//! `--fan-i2c DEVICE` (with `--serial` only) drives the one Expo 3 fan: the
+//! core writes its duty, from the battery temperature curve, to the EMC2101
+//! on that I2C bus (for example `/dev/i2c-1`); no fan speed is read.
 //!
 //! `--kiosk` runs full-screen at 1:1 without the demo controls, as on the
 //! Pi. `--screenshots` shows every page in turn at 1:1, saves each as a PNG
@@ -160,6 +163,8 @@ struct Launch<'a> {
     port: Option<std::fs::File>,
     /// The Expo 3 fallback CONFIG (`--fallback-config`).
     fallback: bool,
+    /// The Expo 3 fan controller (`--fan-i2c`).
+    fan: Option<Box<dyn bess_core::tasks::fan::FanOutput>>,
     data: &'a std::path::Path,
     shots: Option<PathBuf>,
 }
@@ -171,6 +176,7 @@ impl App {
             demo_label,
             port,
             fallback,
+            fan,
             data,
             shots,
         } = launch;
@@ -183,7 +189,7 @@ impl App {
             let _entered = runtime.enter();
             let db = Some(data.join("bess.db"));
             match port {
-                Some(port) => pipeline::start_serial(db, port, fallback),
+                Some(port) => pipeline::start_serial(db, port, fallback, fan),
                 None => pipeline::start(db),
             }
         };
@@ -482,9 +488,10 @@ struct Args {
     serial: Option<PathBuf>,
     demo_label: bool,
     fallback: bool,
+    fan_i2c: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage: bess-display [--kiosk] [--data DIR] [--screenshots DIR]                      [--serial DEVICE] [--demo] [--fallback-config]";
+const USAGE: &str = "usage: bess-display [--kiosk] [--data DIR] [--screenshots DIR]                      [--serial DEVICE] [--demo] [--fallback-config] [--fan-i2c DEVICE]";
 
 /// Reads the arguments after the program name.
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -495,6 +502,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         serial: None,
         demo_label: false,
         fallback: false,
+        fan_i2c: None,
     };
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -508,6 +516,9 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--demo" => args.demo_label = true,
             "--fallback-config" => args.fallback = true,
+            "--fan-i2c" => {
+                args.fan_i2c = Some(it.next().ok_or("--fan-i2c needs a device")?.into());
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -516,6 +527,9 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     if args.fallback && args.serial.is_none() {
         return Err("--fallback-config needs --serial: the demo MCU sends its CONFIG".into());
+    }
+    if args.fan_i2c.is_some() && args.serial.is_none() {
+        return Err("--fan-i2c needs --serial: the demo MCU has no fan".into());
     }
     Ok(args)
 }
@@ -531,6 +545,13 @@ fn main() -> eframe::Result {
     // Opened before the window, so a wrong device fails at once.
     let port = match args.serial.as_deref().map(pipeline::open_port).transpose() {
         Ok(port) => port,
+        Err(e) => {
+            eprintln!("bess-display: {e}");
+            std::process::exit(1);
+        }
+    };
+    let fan = match args.fan_i2c.as_deref().map(pipeline::open_fan).transpose() {
+        Ok(fan) => fan,
         Err(e) => {
             eprintln!("bess-display: {e}");
             std::process::exit(1);
@@ -572,6 +593,7 @@ fn main() -> eframe::Result {
                 demo_label: args.demo_label,
                 port,
                 fallback: args.fallback,
+                fan,
                 data: &args.data,
                 shots,
             })))
@@ -617,5 +639,16 @@ mod tests {
         assert!(expo.fallback && expo.demo_label);
         let alone = parse(&["--fallback-config"]).unwrap_err();
         assert!(alone.contains("needs --serial"), "{alone}");
+    }
+
+    #[test]
+    fn fan_i2c_gives_the_bus_and_needs_serial() {
+        assert!(parse(&[]).unwrap().fan_i2c.is_none());
+        let expo = parse(&["--serial", "/dev/ttyAMA0", "--fan-i2c", "/dev/i2c-1"]).unwrap();
+        assert_eq!(expo.fan_i2c, Some(PathBuf::from("/dev/i2c-1")));
+        let alone = parse(&["--fan-i2c", "/dev/i2c-1"]).unwrap_err();
+        assert!(alone.contains("needs --serial"), "{alone}");
+        let bare = parse(&["--serial", "/dev/ttyAMA0", "--fan-i2c"]).unwrap_err();
+        assert!(bare.contains("needs a device"), "{bare}");
     }
 }

@@ -22,7 +22,7 @@ use crate::link::{LinkState, LinkView};
 use crate::live::LiveState;
 use crate::tasks::aggregator::{self, AggregatorIo, AggregatorTask};
 use crate::tasks::detector::{self, DetectorIo, DetectorTask};
-use crate::tasks::fan::{self, FanIo, FanTask};
+use crate::tasks::fan::{self, FanIo, FanOutput, FanTask};
 use crate::tasks::hub::{self, BROADCAST, Clock, QUEUE, SharedRing};
 use crate::tasks::link::{self as link_task, LinkIo, LinkTask};
 use crate::tasks::live::{self, LiveIo, LiveTask};
@@ -195,6 +195,8 @@ pub struct Core {
     backup: Option<(BackupSettings, Option<Timestamp>)>,
     /// Expo 3 fallback CONFIG and its wait (DD-109); `None` in production.
     fallback: Option<(Config, Duration)>,
+    /// The fan controller chip (Expo 3, DD-109); `None` = no fan output.
+    fan_output: Option<Box<dyn FanOutput>>,
 }
 
 impl Core {
@@ -219,6 +221,7 @@ impl Core {
             ring: SharedRing::new(),
             backup: None,
             fallback: None,
+            fan_output: None,
         }
     }
 
@@ -229,6 +232,15 @@ impl Core {
     #[must_use]
     pub fn with_fallback_config(mut self, config: Config, after: Duration) -> Core {
         self.fallback = Some((config, after));
+        self
+    }
+
+    /// Expo 3 (DD-109): `fan_controller` writes its duty to `output` on
+    /// every run (one EMC2101, [`crate::emc2101`]). Without this call the
+    /// duty is only shown and stored.
+    #[must_use]
+    pub fn with_fan_output(mut self, output: Box<dyn FanOutput>) -> Core {
+        self.fan_output = Some(output);
         self
     }
 
@@ -314,6 +326,7 @@ impl Core {
             link: self.link.subscribe(),
             demand,
             alive,
+            output: self.fan_output,
         };
         let live_io = LiveIo {
             frames: frames.subscribe(),

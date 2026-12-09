@@ -1,6 +1,6 @@
 //! Overview (D14 §3.1; S9.4, S8.1–S8.3, S8.5, S8.6, S8.13, Table B): the
 //! `SoC` and `SoH` gauges, pack voltage, current, power, time to full / empty,
-//! the four temperatures with the maximum marked, today's Ah / Wh, the fans
+//! the four temperatures with the maximum marked, today's Ah / Wh, the fan duty
 //! and the first two active faults.
 
 #![expect(
@@ -216,7 +216,7 @@ pub fn show(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, page: &mut Pag
     k.text_fit(
         fans_r.min + vec2(16.0, 10.0),
         Align2::LEFT_TOP,
-        &format!("Fans · {reason}"),
+        &format!("Fan · {reason}"),
         22.0,
         lab,
         fans_r.width() - 32.0,
@@ -225,20 +225,13 @@ pub fn show(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, page: &mut Pag
         .live
         .fan
         .map_or_else(|| "--".to_owned(), |f| format!("{} %", f.duty_pct));
-    let d = k.text(
+    // Expo 3 (DD-109): one fan, no tach, so the duty only.
+    k.text(
         pos2(fans_r.left() + 16.0, fans_r.top() + 66.0),
         Align2::LEFT_CENTER,
         &duty,
         34.0,
         text,
-    );
-    // Fan speeds: the tach is not read yet (D10), so no rpm.
-    k.text(
-        pos2(d.right() + 14.0, fans_r.top() + 68.0),
-        Align2::LEFT_CENTER,
-        "-- / -- rpm",
-        26.0,
-        kit::GREY,
     );
 
     // Active faults, at most two rows (S8.5, S8.10).

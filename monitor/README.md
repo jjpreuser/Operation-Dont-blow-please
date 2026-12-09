@@ -115,12 +115,13 @@ Stop `bess-core` first.
 
 This branch is the Pi app for Expo 3 (DD-109): the NUCLEO-G071RB with
 simulated AFE data and one physical NTC. It is not merged into `development`.
-It differs from `development` in three ways:
+It differs from `development` in these ways:
 
 - CONFIG validation needs only NTC1 in `ntc_present_mask`, so the NUCLEO's
   CONFIG with mask 0x01 is accepted (production needs NTC1–3). NTC2–4 show
-  N/A; without NTC3 the air fan curve has no input, so the fan duty is 100 %
-  (DD-52).
+  N/A. Without NTC3 in the mask the air fan curve is left out, so the fan
+  follows the battery curve (NTC1) alone; with NTC3 in the mask and no valid
+  NTC3 value the duty is 100 % (DD-52), as in production.
 - `bess-display` can run the core on the real MCU UART and mark the screen as
   a demo:
 
@@ -141,6 +142,20 @@ cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --da
 
 ```sh
 cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --data ~/bess-expo
+```
+
+- One fan, driven by the core: `--fan-i2c DEVICE` (with `--serial` only)
+  opens the EMC2101 on that I2C bus (fan 1: `/dev/i2c-1`, wiring in
+  `docs/design/pi-pinout.md`). `fan_controller` writes its duty on every run
+  (≈ 5.8 kHz, 62 steps, DD-57), reads it back and initialises the chip again
+  after a reset. A failed write is logged on stderr and stops the HEARTBEAT
+  (DD-51) until a write works again. There is no tach: no fan speed, no E12
+  and no dead-fan rule; the screen shows one fan duty, without rpm. The
+  fan is not set to 100 % when the app stops (DD-59 is not in this build):
+  the EMC2101 keeps the last duty.
+
+```sh
+cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --fan-i2c /dev/i2c-1 --data ~/bess-expo
 ```
 
 `--serial` turns the demo panel off (the demo MCU is not connected) and

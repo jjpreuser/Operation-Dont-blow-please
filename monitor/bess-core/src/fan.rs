@@ -17,7 +17,11 @@
 //!    values = 100 % (DD-28).
 //! 4. E05 or E17 active: 100 % (S6.5, S6.8).
 //! 5. Otherwise the higher of the battery curve (NTC1) and the air curve
-//!    (NTC3) (S6.3).
+//!    (NTC3) (S6.3). Expo 3 build (DD-109): the air curve only counts when
+//!    CONFIG's `ntc_present_mask` has NTC3; the NUCLEO has only NTC1, so the
+//!    fan follows the battery curve alone. Production CONFIGs always have
+//!    NTC3 (`REQUIRED_NTC_MASK` on `development`), so this changes nothing
+//!    there.
 //!
 //! The E12 speed check and the dead-fan rule (DD-54, DD-76, DD-85) are not
 //! here yet: they wait for the fan bench tests (D10, D13). The dead-fan rule
@@ -43,6 +47,9 @@ use std::time::{Duration, Instant};
 
 /// `fan_offline_ms` meaning "not decided yet", not a real timeout (§6).
 pub const FAN_OFFLINE_MS_UNDECIDED: u16 = u16::MAX;
+
+/// NTC3 (enclosure air) in `ntc_present_mask`.
+const NTC3_BIT: u8 = 0b0100;
 
 const E05: FaultCode = match FaultCode::new(5) {
     Some(code) => code,
@@ -259,13 +266,17 @@ impl FanController {
             config.battery_fan_off_deci_c,
             config.fan_min_pct,
         );
-        let air = self.air.demand(
-            temperature(2),
-            &config.air_table,
-            config.air_fan_on_deci_c,
-            config.air_fan_off_deci_c,
-            config.fan_min_pct,
-        );
+        let air = if config.ntc_present_mask & NTC3_BIT == 0 {
+            0
+        } else {
+            self.air.demand(
+                temperature(2),
+                &config.air_table,
+                config.air_fan_on_deci_c,
+                config.air_fan_off_deci_c,
+                config.fan_min_pct,
+            )
+        };
         let faults = frame.map(|f| f.reported_faults).unwrap_or_default();
         if faults.contains(E05) {
             return FanDemand {

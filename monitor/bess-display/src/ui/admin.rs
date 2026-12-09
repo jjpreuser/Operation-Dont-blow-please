@@ -352,15 +352,6 @@ pub fn show(
     if row(k, &mut y, origin.x, "Fault reset", style, &why, "reset") {
         st.modal = Some(Modal::Confirm(Action::FaultReset));
     }
-    row(
-        k,
-        &mut y,
-        origin.x,
-        "Re-enable fan",
-        Btn::Off,
-        "no fan switched off (fan speeds not read yet, D10)",
-        "fan",
-    );
     if row(
         k,
         &mut y,
@@ -544,8 +535,7 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
             "Control reason",
             fan.map_or_else(|| "--".to_owned(), |f| f.reason.to_string()),
         ),
-        kv("Fan 1", "rpm not read yet (D10)".to_owned()),
-        kv("Fan 2", "rpm not read yet (D10)".to_owned()),
+        kv("Setup", "1 fan, battery curve only (Expo 3)".to_owned()),
     ];
     let c = &ctx.status.clock;
     let ntp = match &c.reading.chrony {
@@ -587,7 +577,7 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
     let mut left = 0.0;
     for (title, rows) in [
         ("Link", &link[..]),
-        ("Fans", &fans[..]),
+        ("Fan", &fans[..]),
         ("Clock", &clock[..]),
         ("Network", &network[..]),
     ] {
