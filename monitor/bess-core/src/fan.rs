@@ -23,9 +23,9 @@
 //!    NTC3 (`REQUIRED_NTC_MASK` on `development`), so this changes nothing
 //!    there.
 //!
-//! The E12 speed check and the dead-fan rule (DD-54, DD-76, DD-85) are not
-//! here yet: they wait for the fan bench tests (D10, D13). The dead-fan rule
-//! will slot in between rules 4 and 5.
+//! The E12 speed check of DD-54 is not here yet: it waits for the fan bench
+//! tests (D10, D13). The Expo 3 build has its own dead-fan rule between
+//! rules 4 and 5 ([`crate::deadfan`], applied by the `fan_controller` task).
 //!
 //! Details the design leaves open (DD-91):
 //! - Both curves update their on/off state at every evaluation while ONLINE,
@@ -80,6 +80,8 @@ pub enum Reason {
     /// The curve that drives the duty; the battery curve on a tie, also when
     /// both are off.
     Curve(Table),
+    /// 100 %: these fans stopped (Expo 3 dead-fan rule, [`crate::deadfan`]).
+    FanStopped([bool; FANS]),
 }
 
 impl fmt::Display for Reason {
@@ -94,6 +96,10 @@ impl fmt::Display for Reason {
             Reason::E17 => "E17 enclosure overheating",
             Reason::Curve(Table::Battery) => "battery temperature",
             Reason::Curve(Table::Air) => "air temperature",
+            Reason::FanStopped([true, true]) => "both fans stopped",
+            Reason::FanStopped([true, false]) => "fan 1 stopped",
+            Reason::FanStopped([false, true]) => "fan 2 stopped",
+            Reason::FanStopped([false, false]) => "fan stopped",
         })
     }
 }

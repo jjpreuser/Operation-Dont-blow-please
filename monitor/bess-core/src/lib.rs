@@ -15,6 +15,7 @@ pub mod clock;
 pub mod colour;
 pub mod csv;
 pub mod db;
+pub mod deadfan;
 pub mod detector;
 pub mod emc2101;
 pub mod estimate;

@@ -37,6 +37,8 @@ struct Mcu {
     sim: SimMcu,
     state: McuState,
     faults: FaultBits,
+    /// NTC1, 0.1 °C.
+    cell_deci_c: i16,
 }
 
 impl Mcu {
@@ -45,6 +47,7 @@ impl Mcu {
             sim: SimMcu::new(reference::config()),
             state: McuState::Charging,
             faults: FaultBits(0),
+            cell_deci_c: 250,
         }
     }
 
@@ -55,7 +58,7 @@ impl Mcu {
         t.cell_mv = [3300; 4];
         t.pack_mv = 13_200;
         t.pack_current_10ma = -200; // 2 A charging
-        t.temperature_deci_c = [250, 260, 240, 0];
+        t.temperature_deci_c = [self.cell_deci_c, 260, 240, 0];
         t.soc_centi_pct = 5000;
         t.validity = Validity(Validity::DEFINED & !(1 << 9)); // no NTC4
         self.sim.telemetry(t)
@@ -838,5 +841,74 @@ async fn without_a_fan_output_there_is_no_speed() {
     b.run(0, 3).await;
     assert!(b.live.borrow().fan.is_some());
     assert_eq!(b.live.borrow().fan_rpm, [None, None]);
+    b.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stopped_fan_runs_both_at_100_with_e12_until_it_turns_again() {
+    use bess_core::fan::Reason;
+    use protocol::config::Table;
+    let (fan1, fan2) = (Chip::with_rpm(1500), Chip::with_rpm(1480));
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, false, fans(&[&fan1, &fan2]));
+    // 35 °C: the battery curve runs the fans at about half speed.
+    b.mcu().cell_deci_c = 350;
+    b.run(0, 10).await;
+    let fan = |b: &Bench| b.live.borrow().fan.unwrap();
+    let curve = fan(&b);
+    assert_eq!(curve.reason, Reason::Curve(Table::Battery));
+    assert!(curve.duty_pct < 100);
+    assert!(b.live.borrow().faults.iter().all(|f| f.code.number() != 12));
+
+    // Fan 2 unplugged at 11 s: 0 rpm. Not yet after 4 s.
+    fan2.set_rpm(Some(0));
+    b.run(11, 14).await;
+    assert_eq!(fan(&b), curve);
+    // After 5 s: both fans at 100 %, E12 on the screen.
+    b.run(15, 18).await;
+    assert_eq!(fan(&b).duty_pct, 100);
+    assert_eq!(fan(&b).reason, Reason::FanStopped([false, true]));
+    assert_eq!(*fan2.duties.lock().unwrap().last().unwrap(), 100);
+    assert_eq!(*fan1.duties.lock().unwrap().last().unwrap(), 100);
+    {
+        let live = b.live.borrow();
+        assert!(live.faults.iter().any(|f| f.code.number() == 12));
+        assert_eq!(live.fan_stopped, [false, true]);
+        assert_eq!(live.fan_detail.as_deref(), Some("fan 2: 0 rpm"));
+    }
+
+    // Plugged back in at 30 s: back on the curve 5 s later, E12 gone.
+    b.run(19, 29).await;
+    fan2.set_rpm(Some(2900));
+    b.run(30, 33).await;
+    assert_eq!(fan(&b).duty_pct, 100, "still 100 % after 4 s turning");
+    b.run(34, 40).await;
+    assert_eq!(fan(&b), curve);
+    assert!(b.live.borrow().faults.iter().all(|f| f.code.number() != 12));
+    let d = b.finish().await;
+
+    // One E12 event, from the Pi, naming the fan, cleared.
+    let conn = rusqlite::Connection::open(&d.path).unwrap();
+    let (n, source, kind, detail, cleared): (i64, String, String, String, Option<String>) = conn
+        .query_row(
+            "SELECT count(*), source, kind, detail, cleared_ts FROM event WHERE code = 12",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!((n, source.as_str(), kind.as_str()), (1, "PI", "WARNING"));
+    assert_eq!(detail, "fan 2: 0 rpm");
+    assert!(cleared.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn fans_off_by_the_curve_are_not_a_stop() {
+    let (fan1, fan2) = (Chip::with_rpm(0), Chip::with_rpm(0));
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, false, fans(&[&fan1, &fan2]));
+    // 25 °C: below the battery curve's on point, the fans are off.
+    b.run(0, 30).await;
+    let live = b.live.borrow().clone();
+    assert_eq!(live.fan.unwrap().duty_pct, 0);
+    assert_eq!(live.fan_stopped, [false, false]);
+    assert!(live.faults.iter().all(|f| f.code.number() != 12));
     b.finish().await;
 }

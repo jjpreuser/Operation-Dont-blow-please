@@ -18,6 +18,7 @@
 
 use crate::backup::BackupSettings;
 use crate::db::{APP_VERSION, CoreKey, NewEvent, SystemType};
+use crate::deadfan::FanStatus;
 use crate::link::{LinkState, LinkView};
 use crate::live::LiveState;
 use crate::tasks::aggregator::{self, AggregatorIo, AggregatorTask};
@@ -321,7 +322,7 @@ impl Core {
         let (frames, _) = broadcast::channel(BROADCAST);
         let (samples, samples_rx) = broadcast::channel(BROADCAST);
         let (demand, demand_rx) = watch::channel(None);
-        let (rpm, rpm_rx) = watch::channel([None; fan::FANS]);
+        let (rpm, rpm_rx) = watch::channel(FanStatus::default());
         let (alive, alive_rx) = watch::channel(start);
         let (snapshot_done, snapshot_rx) = tmpsc::channel(QUEUE);
         // Every receiver exists before the first frame is sent.
@@ -350,6 +351,7 @@ impl Core {
             db: db.clone(),
             snapshot_done,
             frames_lost: self.frames_lost,
+            fans: rpm_rx.clone(),
         };
         let (maint_task, backup) = match self.backup {
             Some((settings, last)) => (

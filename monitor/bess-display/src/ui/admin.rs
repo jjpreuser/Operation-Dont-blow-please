@@ -503,7 +503,14 @@ fn login(k: &mut Kit, area: Rect, st: &mut State, toast: &mut Option<String>) {
 fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mut u8) -> f32 {
     let cw = (w - 14.0) / 2.0;
     let kv = |a: &str, b: String| (a.to_owned(), b);
-    let speed = |r: Option<u16>| r.map_or_else(|| "--".to_owned(), |r| format!("{r} rpm"));
+    let speed = |fan: usize| {
+        let rpm = ctx.live.fan_rpm[fan].map_or_else(|| "--".to_owned(), |r| format!("{r} rpm"));
+        if ctx.live.fan_stopped[fan] {
+            format!("{rpm} · stopped (E12)")
+        } else {
+            rpm
+        }
+    };
     let identity = ctx.link.identity.map_or_else(
         || "--".to_owned(),
         |i| format!("boot {} · revision {}", i.boot_counter, i.config_revision),
@@ -536,8 +543,8 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
             "Control reason",
             fan.map_or_else(|| "--".to_owned(), |f| f.reason.to_string()),
         ),
-        kv("Fan 1", speed(ctx.live.fan_rpm[0])),
-        kv("Fan 2", speed(ctx.live.fan_rpm[1])),
+        kv("Fan 1", speed(0)),
+        kv("Fan 2", speed(1)),
         kv("Curve", "battery only (Expo 3)".to_owned()),
     ];
     let c = &ctx.status.clock;

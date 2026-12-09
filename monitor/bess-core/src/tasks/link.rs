@@ -18,6 +18,7 @@
 
 use super::hub::{Clock, FrameKind, McuFrame, RxFrame, Sampled, SharedRing, now, send_db};
 use crate::db::{NewEvent, SystemType};
+use crate::deadfan::FanStatus;
 use crate::fan::{FanDemand, FanSpeeds};
 use crate::link::{LinkEvent, LinkState, LinkSupervisor, LinkView, Output};
 use crate::sample::Sample;
@@ -82,7 +83,12 @@ impl LinkTask {
 
     /// One frame from `uart_rx`. `fan` is the duty now and `rpm` the
     /// measured fan speed, both stored with the sample (S10.3, DD-58).
-    pub fn on_frame(&mut self, rx: &RxFrame, fan: Option<FanDemand>, rpm: FanSpeeds) -> LinkStep {
+    pub fn on_frame(
+        &mut self,
+        rx: &RxFrame,
+        fan: Option<FanDemand>,
+        status: FanStatus,
+    ) -> LinkStep {
         let mut step = LinkStep::default();
         if let Some(message) = &rx.message {
             let outputs = self.sup.on_message(rx.at, message);
@@ -91,11 +97,11 @@ impl LinkTask {
         let kind = match &rx.message {
             Some(Message::Telemetry(t)) => FrameKind::Telemetry {
                 telemetry: *t,
-                signals: self.signals(t, fan, rpm),
+                signals: self.signals(t, fan, status.rpm),
             },
             Some(Message::FaultUpdate(t)) => FrameKind::FaultUpdate {
                 telemetry: *t,
-                signals: self.signals(t, fan, rpm),
+                signals: self.signals(t, fan, status.rpm),
             },
             _ => FrameKind::Other,
         };
@@ -257,7 +263,7 @@ pub struct LinkIo {
     pub ring: SharedRing,
     pub fan: watch::Receiver<Option<FanDemand>>,
     /// The measured fan speeds from `fan_controller`.
-    pub rpm: watch::Receiver<FanSpeeds>,
+    pub rpm: watch::Receiver<FanStatus>,
     pub db: std::sync::mpsc::Sender<DbCommand>,
 }
 
@@ -340,7 +346,14 @@ mod tests {
         let mut db = Vec::new();
         for s in 0..=5 {
             let at = t0 + Duration::from_secs(s);
-            db.extend(task.on_frame(&telemetry(at, utc), None, [None; 2]).db);
+            db.extend(
+                task.on_frame(
+                    &telemetry(at, utc),
+                    None,
+                    crate::deadfan::FanStatus::default(),
+                )
+                .db,
+            );
             db.extend(task.poll(at, Some(utc)).db);
         }
         assert_eq!(task.view().state, LinkState::Online);

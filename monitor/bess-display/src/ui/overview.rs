@@ -202,7 +202,10 @@ pub fn show(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, page: &mut Pag
         );
     }
 
-    let fan_look = if stale {
+    // Yellow while a fan is stopped (E12, Expo dead-fan rule).
+    let fan_look = if ctx.live.fan_stopped.contains(&true) {
+        Look::Live(Level::Warning)
+    } else if stale {
         Look::Stale
     } else {
         Look::Live(Level::Normal)

@@ -156,9 +156,17 @@ cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fa
   ALERT/TACH pin set as tach input; rpm = 5 400 000 / count, 2 pulses/rev),
   shown on Overview, Graphs (Fans) and Admin, and stored as `fan1_rpm` /
   `fan2_rpm`; a failed read is logged once and shows `--`. One `--fan-i2c`
-  drives fan 1 only. No E12 and no dead-fan rule yet. The fans are not set
-  to 100 % when the app stops (DD-59 is not in this build): the EMC2101s
-  keep the last duty.
+  drives fan 1 only. The fans are not set to 100 % when the app stops
+  (DD-59 is not in this build): the EMC2101s keep the last duty.
+- Dead fan (`bess-core::deadfan`): a fan that should turn (duty at or above
+  `fan_min_pct`) but reads 0 rpm, or whose EMC2101 does not answer, for
+  `fan_fault_ms` (5 s) is stopped: both fans go to 100 % (reason "fan 2
+  stopped", fan tile yellow) and E12 FAN_FAULT is active (source PI, detail
+  "fan 2: 0 rpm") on the screen and in the event log. Unlike DD-85 the
+  stopped fan is not switched off: it gets 100 % too, so it restarts when it
+  is plugged back in, and once it turns for 5 s E12 clears and the curve
+  drives the fans again. E-STOP, no CONFIG, OFFLINE and E05 / E17 still win;
+  with the fans off nothing is checked.
 
 ```sh
 cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --fan-i2c /dev/i2c-1 --fan-i2c /dev/i2c-3 --data ~/bess-expo

@@ -15,16 +15,23 @@
 //! liveness time, so the HEARTBEAT stops as DD-51 asks; the next run tries
 //! again. Logged on stderr, per fan, when a write starts failing, when a
 //! chip is (re)initialised and when it works again. After every write that
-//! worked that fan's speed is read from its chip's tach; both speeds are
-//! published on their own `watch` ([`FanSpeeds`], `None` = not known: no
-//! output, a failed write or a failed read), for the live state and
-//! `fan1_rpm` / `fan2_rpm` in the samples (DD-58). A failed read is logged
-//! once, like a failed write.
+//! worked that fan's speed is read from its chip's tach. A failed read is
+//! logged once, like a failed write.
 //!
-//! Not in the Expo build: E12 and the dead-fan rule (DD-54, DD-84 to
-//! DD-86), the 100 % write on exit (DD-59).
+//! The speeds and the Expo dead-fan rule ([`crate::deadfan`]) go out on
+//! their own `watch` ([`FanStatus`]): the speeds (`None` = not known: no
+//! output, a failed write or a failed read) for the live state and
+//! `fan1_rpm` / `fan2_rpm` in the samples (DD-58), the stopped fans for
+//! E12 on the screen and in the event log. A stopped fan makes the next
+//! run's duty 100 % for both fans; it is logged when it stops and when it
+//! turns again.
+//!
+//! Not in the Expo build: the DD-54 E12 against calibrated RPMs, the
+//! switched-off dead fan and "Re-enable fan" of DD-85, the 100 % write on
+//! exit (DD-59).
 
 use super::hub::{McuFrame, TICK, now};
+use crate::deadfan::{self, FanStatus, Reading, StopCheck};
 use crate::emc2101::{self, Bus, Emc2101, Written};
 use crate::fan::{FanController, FanDemand, FanInputs};
 use crate::link::LinkView;
@@ -74,6 +81,8 @@ pub struct FanTask {
     failing: [bool; FANS],
     /// Per fan: the last tach read failed (logged once, as `failing`).
     rpm_failing: [bool; FANS],
+    /// The Expo dead-fan rule (DD-109).
+    stop: StopCheck,
 }
 
 impl FanTask {
@@ -91,14 +100,50 @@ impl FanTask {
 
     /// The duty now.
     pub fn evaluate(&mut self, now: Instant, link: &LinkView) -> FanDemand {
-        self.ctl.evaluate(
+        let demand = self.ctl.evaluate(
             now,
             FanInputs {
                 link: link.state,
                 config: link.config(),
                 frame: self.frame.as_ref(),
             },
-        )
+        );
+        deadfan::apply(demand, self.stop.stopped())
+    }
+
+    /// After a run that commanded `duty_pct`: runs the stop check on each
+    /// fan's `readings` (`None` = no controller for it) and gives the status
+    /// to publish and the lines to log (a fan stopped, a fan turns again).
+    pub fn after_run(
+        &mut self,
+        now: Instant,
+        duty_pct: u8,
+        link: &LinkView,
+        readings: [Option<Reading>; FANS],
+    ) -> (FanStatus, Vec<String>) {
+        let before = self.stop.stopped();
+        let (min_pct, after) = deadfan::limits(link.config());
+        let stopped = self.stop.update(now, duty_pct, min_pct, after, readings);
+        let rpm = readings.map(|r| match r {
+            Some(Reading::Rpm(rpm)) => Some(rpm),
+            Some(Reading::Failed) | None => None,
+        });
+        let status = FanStatus { rpm, stopped };
+        let mut lines = Vec::new();
+        for fan in 0..FANS {
+            let n = fan + 1;
+            match (before[fan], stopped[fan]) {
+                (false, true) => lines.push(format!(
+                    "fan_controller: E12 fan {n} stopped ({}), both fans at 100 %",
+                    status.detail().unwrap_or_default()
+                )),
+                (true, false) => {
+                    lines.push(format!("fan_controller: fan {n} turns again, E12 cleared"));
+                }
+                _ => {}
+            }
+        }
+        (status, lines)
     }
 
     /// Takes the result of one output write to `fan` (0 = fan 1): whether
@@ -161,8 +206,8 @@ pub struct FanIo {
     /// When the task last evaluated the rules and the duty reached the fan
     /// (the DD-26 gate).
     pub alive: watch::Sender<Instant>,
-    /// The measured fan speeds.
-    pub rpm: watch::Sender<FanSpeeds>,
+    /// The measured fan speeds and the stopped fans.
+    pub rpm: watch::Sender<FanStatus>,
     /// The fan controller chips, fan 1 first; empty = no fan output
     /// (preview, tests). Only the first [`FANS`] are driven.
     pub outputs: Vec<Box<dyn FanOutput>>,
@@ -191,7 +236,7 @@ pub async fn run(mut task: FanTask, mut io: FanIo) {
             changed
         });
         let mut reached = true;
-        let mut rpm: FanSpeeds = [None; FANS];
+        let mut readings: [Option<Reading>; FANS] = [None; FANS];
         for (fan, output) in io.outputs.iter_mut().take(FANS).enumerate() {
             // A few bytes at 100 kHz per chip: well under a millisecond.
             let (ok, message) = task.on_write(fan, &output.write(demand.duty_pct));
@@ -199,17 +244,24 @@ pub async fn run(mut task: FanTask, mut io: FanIo) {
                 eprintln!("{message}");
             }
             reached &= ok;
+            readings[fan] = Some(Reading::Failed);
             if ok {
                 let (speed, message) = task.on_rpm(fan, &output.read_rpm());
                 if let Some(message) = message {
                     eprintln!("{message}");
                 }
-                rpm[fan] = speed;
+                if let Some(speed) = speed {
+                    readings[fan] = Some(Reading::Rpm(speed));
+                }
             }
         }
-        io.rpm.send_if_modified(|r| {
-            let changed = *r != rpm;
-            *r = rpm;
+        let (status, lines) = task.after_run(now, demand.duty_pct, &link, readings);
+        for line in lines {
+            eprintln!("{line}");
+        }
+        io.rpm.send_if_modified(|s| {
+            let changed = *s != status;
+            *s = status;
             changed
         });
         if reached {

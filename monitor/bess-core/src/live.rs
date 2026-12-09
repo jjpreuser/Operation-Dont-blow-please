@@ -16,7 +16,8 @@
 
 use crate::colour::{SampleLevels, WarningLevels, levels};
 use crate::db::capacity_ah;
-use crate::fan::{FanDemand, FanSpeeds};
+use crate::deadfan::{E12, FanStatus};
+use crate::fan::{FANS, FanDemand, FanSpeeds};
 use crate::faults::{self, FaultInfo};
 use crate::link::{LinkState, LinkView};
 use crate::sample::Sample;
@@ -51,6 +52,11 @@ pub struct LiveState {
     /// Measured speed per fan, rpm (Expo 3: each fan on its EMC2101 tach,
     /// DD-109); `None` when not read.
     pub fan_rpm: FanSpeeds,
+    /// Per fan: stopped while it should turn (E12, Expo dead-fan rule,
+    /// [`crate::deadfan`]).
+    pub fan_stopped: [bool; FANS],
+    /// The E12 detail naming the stopped fans ("fan 2: 0 rpm").
+    pub fan_detail: Option<String>,
     /// Firmware of the installed CONFIG.
     pub firmware: Option<FirmwareVersion>,
     /// Rated capacity from the installed CONFIG, Ah.
@@ -92,13 +98,14 @@ impl LiveTracker {
         self.frame.as_ref()
     }
 
-    /// The screen contents now, with the fan duty and speed now.
+    /// The screen contents now, with the fan duty and status now. The
+    /// Pi's own E12 (a stopped fan) joins the MCU's faults (DD-39).
     #[must_use]
     pub fn view(
         &self,
         link: &LinkView,
         fan: Option<FanDemand>,
-        fan_rpm: FanSpeeds,
+        fans: FanStatus,
         warn: &WarningLevels,
     ) -> LiveState {
         let state = link.state;
@@ -112,7 +119,10 @@ impl LiveTracker {
             (LinkState::Offline, Some(sample), _) => Values::Stale(sample),
             _ => Values::Hidden,
         };
-        let bits = self.frame.map(|f| f.reported_faults).unwrap_or_default();
+        let mut bits = self.frame.map(|f| f.reported_faults).unwrap_or_default();
+        if fans.e12() {
+            bits.0 |= E12.mask();
+        }
         LiveState {
             link: state,
             shown,
@@ -121,7 +131,9 @@ impl LiveTracker {
             faults_stale: state == LinkState::Offline,
             critical_banner: faults::critical(bits),
             fan,
-            fan_rpm,
+            fan_rpm: fans.rpm,
+            fan_stopped: fans.stopped,
+            fan_detail: fans.detail(),
             firmware: config.map(|c| c.firmware),
             capacity_ah: config.map(capacity_ah),
         }
