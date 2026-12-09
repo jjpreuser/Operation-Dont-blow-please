@@ -149,9 +149,12 @@ cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fa
   `docs/design/pi-pinout.md`). `fan_controller` writes its duty on every run
   (≈ 5.8 kHz, 62 steps, DD-57), reads it back and initialises the chip again
   after a reset. A failed write is logged on stderr and stops the HEARTBEAT
-  (DD-51) until a write works again. There is no tach: no fan speed, no E12
-  and no dead-fan rule; the screen shows one fan duty, without rpm. The
-  fan is not set to 100 % when the app stops (DD-59 is not in this build):
+  (DD-51) until a write works again. After every write the fan speed is
+  read from the EMC2101 tach (the 4-wire fan on the breakout's fan header,
+  ALERT/TACH pin set as tach input; rpm = 5 400 000 / count, 2 pulses/rev)
+  and shown on Overview, Graphs (Fan) and Admin, and stored as `fan1_rpm`;
+  a failed read is logged once and shows `--`. No E12 and no dead-fan rule
+  yet. The fan is not set to 100 % when the app stops (DD-59 is not in this build):
   the EMC2101 keeps the last duty.
 
 ```sh

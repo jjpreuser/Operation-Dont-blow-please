@@ -1,20 +1,25 @@
 //! The EMC2101 fan controller output (docs/design/fan-hardware.md §2;
 //! DD-56, DD-57).
 //!
-//! Expo 3 build (DD-109, branch `expo/expo-3`): one fan on one EMC2101, no
-//! tach, no E12 and no dead-fan rule. The register logic works on a
-//! [`Bus`], so it runs in `cargo test` against a simulated chip; `open`
-//! gives the Linux `/dev/i2c-N` bus (Linux only).
+//! Expo 3 build (DD-109, branch `expo/expo-3`): one fan on one EMC2101,
+//! with its tach on the breakout's fan header (the chip's ALERT/TACH pin,
+//! not a Pi GPIO as DD-58 plans for production); no E12 and no dead-fan
+//! rule. The register logic works on a [`Bus`], so it runs in `cargo test`
+//! against a simulated chip; `open` gives the Linux `/dev/i2c-N` bus (Linux
+//! only).
 //!
 //! - [`Emc2101::set_duty`] initialises the chip on its first write: it checks
 //!   the product and maker IDs, bypasses spin-up and sets PWM ≈ 5.8 kHz with
-//!   62 steps ([`PWM_F`], [`PWM_D`], `CLK_OVR`), host control (`PROG`).
-//! - Every write is read back (Fan Configuration, PWM Frequency and Fan
-//!   Setting). A mismatch means the chip was reset (brown-out, re-plugged
+//!   62 steps ([`PWM_F`], [`PWM_D`], `CLK_OVR`), host control (`PROG`) and
+//!   the ALERT/TACH pin as tach input (`ALT_TCH`).
+//! - Every write is read back (Configuration, Fan Configuration, PWM
+//!   Frequency and Fan Setting). A mismatch means the chip was reset (brown-out, re-plugged
 //!   cable): it is initialised again and the duty written again, reported as
 //!   [`Written::Reinitialised`] (`FAN_CTRL_RESET`, DD-57).
 //! - A failed write leaves the chip marked uninitialised, so the next write
 //!   starts with the initialisation.
+//! - [`Emc2101::read_rpm`] reads the tach count: rpm = 5 400 000 / count
+//!   (2 pulses/rev), `0xFFFF` = stopped (0 rpm).
 
 use std::fmt;
 use std::io;
@@ -24,6 +29,9 @@ pub const ADDRESS: u16 = 0x4C;
 
 /// Registers (EMC2101 datasheet rev 2.54).
 pub mod reg {
+    pub const CONFIG: u8 = 0x03;
+    pub const TACH_LSB: u8 = 0x46;
+    pub const TACH_MSB: u8 = 0x47;
     pub const FAN_CONFIG: u8 = 0x4A;
     pub const SPIN_UP: u8 = 0x4B;
     pub const FAN_SETTING: u8 = 0x4C;
@@ -33,6 +41,9 @@ pub mod reg {
     pub const MANUFACTURER_ID: u8 = 0xFE;
 }
 
+/// Configuration: `ALT_TCH` (bit 2), so the ALERT/TACH pin is the tach
+/// input; the other bits at their defaults.
+pub const CONFIG_VALUE: u8 = 0b0000_0100;
 /// Fan Configuration: `PROG` (bit 5, Fan Setting written directly) and
 /// `CLK_OVR` (bit 2, `PWM_D` used); `POLARITY` 0 (non-inverted), tach bits 0.
 pub const FAN_CONFIG_VALUE: u8 = 0b0010_0100;
@@ -46,6 +57,22 @@ pub const SPIN_UP_VALUE: u8 = 0x00;
 pub const PRODUCT_IDS: [u8; 2] = [0x16, 0x28];
 /// SMSC / Microchip.
 pub const MANUFACTURER: u8 = 0x5D;
+/// Tach count to rpm: 5 400 000 / count, for a fan with 2 pulses/rev
+/// (DD-61).
+pub const RPM_NUMERATOR: u32 = 5_400_000;
+/// The tach count of a stopped fan (or one too slow to measure).
+pub const TACH_STOPPED: u16 = 0xFFFF;
+
+/// The fan speed for a tach `count`: 0 for a stopped fan ([`TACH_STOPPED`])
+/// or a count of 0, otherwise [`RPM_NUMERATOR`] / count, at most
+/// `u16::MAX`.
+#[must_use]
+pub fn rpm_for(count: u16) -> u16 {
+    if count == TACH_STOPPED || count == 0 {
+        return 0;
+    }
+    u16::try_from(RPM_NUMERATOR / u32::from(count)).unwrap_or(u16::MAX)
+}
 
 /// The Fan Setting for `duty_pct` (S6.2): duty × 2·[`PWM_F`] / 100,
 /// rounded to the nearest step, half up (± 0.81 %, DD-57). Above 100 %
@@ -185,10 +212,32 @@ impl<B: Bus> Emc2101<B> {
         Ok(done)
     }
 
+    /// Reads the fan speed from the tach count, LSB first (reading the LSB
+    /// latches the MSB).
+    ///
+    /// # Errors
+    ///
+    /// The bus fails. The next [`Emc2101::set_duty`] then starts with the
+    /// initialisation again.
+    pub fn read_rpm(&mut self) -> Result<u16, Error> {
+        let result = self.try_read_rpm();
+        if result.is_err() {
+            self.ready = false;
+        }
+        result
+    }
+
+    fn try_read_rpm(&mut self) -> Result<u16, Error> {
+        let lsb = self.bus.read(reg::TACH_LSB)?;
+        let msb = self.bus.read(reg::TACH_MSB)?;
+        Ok(rpm_for(u16::from_le_bytes([lsb, msb])))
+    }
+
     /// The first register that does not hold this build's value, as
     /// (register, expected, read).
     fn check(&mut self, setting: u8) -> Result<Option<(u8, u8, u8)>, Error> {
         for (register, expected) in [
+            (reg::CONFIG, CONFIG_VALUE),
             (reg::FAN_CONFIG, FAN_CONFIG_VALUE),
             (reg::PWM_FREQUENCY, PWM_F),
             (reg::FAN_SETTING, setting),
@@ -211,6 +260,7 @@ impl<B: Bus> Emc2101<B> {
         self.bus.write(reg::PWM_FREQUENCY, PWM_F)?;
         self.bus.write(reg::PWM_DIVIDE, PWM_D)?;
         self.bus.write(reg::FAN_CONFIG, FAN_CONFIG_VALUE)?;
+        self.bus.write(reg::CONFIG, CONFIG_VALUE)?;
         self.ready = true;
         Ok(())
     }
@@ -273,6 +323,7 @@ mod tests {
     struct Chip {
         regs: [u8; 256],
         writes: Vec<(u8, u8)>,
+        reads: Vec<u8>,
         dead: bool,
         /// Registers that ignore writes (a stuck chip).
         stuck: Option<u8>,
@@ -283,6 +334,7 @@ mod tests {
             let mut chip = Chip {
                 regs: [0; 256],
                 writes: Vec::new(),
+                reads: Vec::new(),
                 dead: false,
                 stuck: None,
             };
@@ -292,6 +344,9 @@ mod tests {
 
         /// The datasheet defaults that matter here.
         fn power_up(&mut self) {
+            self.regs[usize::from(reg::CONFIG)] = 0x00;
+            self.regs[usize::from(reg::TACH_LSB)] = 0xFF;
+            self.regs[usize::from(reg::TACH_MSB)] = 0xFF;
             self.regs[usize::from(reg::FAN_CONFIG)] = 0x20;
             self.regs[usize::from(reg::SPIN_UP)] = 0x3F;
             self.regs[usize::from(reg::FAN_SETTING)] = 0x00;
@@ -307,6 +362,7 @@ mod tests {
             if self.dead {
                 return Err(io::Error::other("no ACK"));
             }
+            self.reads.push(register);
             Ok(self.regs[usize::from(register)])
         }
 
@@ -346,6 +402,7 @@ mod tests {
     fn the_first_write_initialises_the_chip() {
         let mut emc = Emc2101::new(Chip::new());
         assert_eq!(emc.set_duty(30).unwrap(), Written::Reinitialised);
+        assert_eq!(reg_of(&emc, reg::CONFIG), CONFIG_VALUE);
         assert_eq!(reg_of(&emc, reg::FAN_CONFIG), FAN_CONFIG_VALUE);
         assert_eq!(reg_of(&emc, reg::SPIN_UP), SPIN_UP_VALUE);
         assert_eq!(reg_of(&emc, reg::PWM_FREQUENCY), PWM_F);
@@ -438,5 +495,52 @@ mod tests {
         // The next write starts with the initialisation again.
         emc.bus.stuck = None;
         assert_eq!(emc.set_duty(100).unwrap(), Written::Reinitialised);
+    }
+
+    #[test]
+    fn tach_count_maps_to_rpm() {
+        assert_eq!(rpm_for(TACH_STOPPED), 0);
+        assert_eq!(rpm_for(0), 0);
+        assert_eq!(rpm_for(2700), 2000);
+        assert_eq!(rpm_for(4500), 1200);
+        assert_eq!(rpm_for(5400), 1000);
+        // Too fast to be a fan (noise): capped, no overflow.
+        assert_eq!(rpm_for(83), 65_060);
+        assert_eq!(rpm_for(82), u16::MAX);
+        assert_eq!(rpm_for(1), u16::MAX);
+    }
+
+    #[test]
+    fn the_rpm_is_read_lsb_first() {
+        let mut emc = Emc2101::new(Chip::new());
+        emc.set_duty(50).unwrap();
+        // 0xFFFF at power-up: stopped.
+        assert_eq!(emc.read_rpm().unwrap(), 0);
+        let [lsb, msb] = 2700u16.to_le_bytes();
+        emc.bus.regs[usize::from(reg::TACH_LSB)] = lsb;
+        emc.bus.regs[usize::from(reg::TACH_MSB)] = msb;
+        emc.bus.reads.clear();
+        assert_eq!(emc.read_rpm().unwrap(), 2000);
+        assert_eq!(emc.bus().reads, [reg::TACH_LSB, reg::TACH_MSB]);
+    }
+
+    #[test]
+    fn a_cleared_tach_input_is_set_again() {
+        let mut emc = Emc2101::new(Chip::new());
+        emc.set_duty(50).unwrap();
+        emc.bus.regs[usize::from(reg::CONFIG)] = 0x00;
+        assert_eq!(emc.set_duty(50).unwrap(), Written::Reinitialised);
+        assert_eq!(reg_of(&emc, reg::CONFIG), CONFIG_VALUE);
+    }
+
+    #[test]
+    fn a_failed_rpm_read_initialises_the_chip_on_the_next_write() {
+        let mut emc = Emc2101::new(Chip::new());
+        emc.set_duty(50).unwrap();
+        emc.bus.dead = true;
+        assert!(matches!(emc.read_rpm(), Err(Error::Bus(_))));
+        emc.bus.dead = false;
+        assert_eq!(emc.set_duty(50).unwrap(), Written::Reinitialised);
+        assert_eq!(emc.set_duty(50).unwrap(), Written::Written);
     }
 }

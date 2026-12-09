@@ -535,6 +535,12 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
             "Control reason",
             fan.map_or_else(|| "--".to_owned(), |f| f.reason.to_string()),
         ),
+        kv(
+            "Speed",
+            ctx.live
+                .fan_rpm
+                .map_or_else(|| "--".to_owned(), |r| format!("{r} rpm")),
+        ),
         kv("Setup", "1 fan, battery curve only (Expo 3)".to_owned()),
     ];
     let c = &ctx.status.clock;

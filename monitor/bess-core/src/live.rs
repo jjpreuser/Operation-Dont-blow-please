@@ -48,6 +48,9 @@ pub struct LiveState {
     /// Red banner: a Critical fault is active (S8.10); stays while OFFLINE.
     pub critical_banner: bool,
     pub fan: Option<FanDemand>,
+    /// Measured fan speed, rpm (Expo 3: one fan on the EMC2101 tach,
+    /// DD-109); `None` when not read.
+    pub fan_rpm: Option<u16>,
     /// Firmware of the installed CONFIG.
     pub firmware: Option<FirmwareVersion>,
     /// Rated capacity from the installed CONFIG, Ah.
@@ -89,9 +92,15 @@ impl LiveTracker {
         self.frame.as_ref()
     }
 
-    /// The screen contents now.
+    /// The screen contents now, with the fan duty and speed now.
     #[must_use]
-    pub fn view(&self, link: &LinkView, fan: Option<FanDemand>, warn: &WarningLevels) -> LiveState {
+    pub fn view(
+        &self,
+        link: &LinkView,
+        fan: Option<FanDemand>,
+        fan_rpm: Option<u16>,
+        warn: &WarningLevels,
+    ) -> LiveState {
         let state = link.state;
         let shown = shown_state(state, self.frame.map(|f| f.state));
         let config = link.config();
@@ -112,6 +121,7 @@ impl LiveTracker {
             faults_stale: state == LinkState::Offline,
             critical_banner: faults::critical(bits),
             fan,
+            fan_rpm,
             firmware: config.map(|c| c.firmware),
             capacity_ah: config.map(capacity_ah),
         }

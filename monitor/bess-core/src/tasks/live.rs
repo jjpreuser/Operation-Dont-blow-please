@@ -4,9 +4,9 @@
 //! D1 draws one `watch<LiveState>` that `uart_rx`, `link_supervisor`,
 //! `clock_manager` and `fan_controller` all feed. A watch has one writer, so
 //! this small `live_state` task merges them: the frames from the
-//! fault-frame broadcast, the link watch and the fan duty watch go through
-//! the [`LiveTracker`], and every change is published for `api_server`
-//! (DD-14, DD-18). The clock joins when `clock_manager` exists.
+//! fault-frame broadcast, the link watch and the fan duty and speed watches
+//! go through the [`LiveTracker`], and every change is published for
+//! `api_server` (DD-14, DD-18). The clock joins when `clock_manager` exists.
 
 use super::hub::McuFrame;
 use crate::colour::WarningLevels;
@@ -36,17 +36,17 @@ impl LiveTask {
         }
     }
 
-    /// The screen contents with the link and the fan duty now.
+    /// The screen contents with the link and the fan duty and speed now.
     #[must_use]
-    pub fn view(&self, link: &LinkView, fan: Option<FanDemand>) -> LiveState {
-        self.tracker.view(link, fan, &self.warn)
+    pub fn view(&self, link: &LinkView, fan: Option<FanDemand>, rpm: Option<u16>) -> LiveState {
+        self.tracker.view(link, fan, rpm, &self.warn)
     }
 }
 
 /// What the screen shows at core start: OFFLINE, nothing known.
 #[must_use]
 pub fn initial() -> LiveState {
-    LiveTask::new().view(&LinkView::default(), None)
+    LiveTask::new().view(&LinkView::default(), None, None)
 }
 
 /// The channels of the `live_state` task.
@@ -55,6 +55,7 @@ pub struct LiveIo {
     pub frames: broadcast::Receiver<McuFrame>,
     pub link: watch::Receiver<LinkView>,
     pub fan: watch::Receiver<Option<FanDemand>>,
+    pub rpm: watch::Receiver<Option<u16>>,
     pub live: watch::Sender<LiveState>,
 }
 
@@ -70,10 +71,15 @@ pub async fn run(mut task: LiveTask, mut io: LiveIo) {
             },
             changed = io.link.changed() => if changed.is_err() { break },
             changed = io.fan.changed() => if changed.is_err() { break },
+            changed = io.rpm.changed() => if changed.is_err() { break },
         }
         // The link watch is at least as new as any frame received (it is
         // published first), so the view uses it, not the frame's copy.
-        let state = task.view(&io.link.borrow_and_update(), *io.fan.borrow_and_update());
+        let state = task.view(
+            &io.link.borrow_and_update(),
+            *io.fan.borrow_and_update(),
+            *io.rpm.borrow_and_update(),
+        );
         io.live.send_if_modified(|s| {
             let changed = *s != state;
             if changed {

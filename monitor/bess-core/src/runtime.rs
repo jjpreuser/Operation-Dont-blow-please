@@ -318,6 +318,7 @@ impl Core {
         let (frames, _) = broadcast::channel(BROADCAST);
         let (samples, samples_rx) = broadcast::channel(BROADCAST);
         let (demand, demand_rx) = watch::channel(None);
+        let (rpm, rpm_rx) = watch::channel(None);
         let (alive, alive_rx) = watch::channel(start);
         let (snapshot_done, snapshot_rx) = tmpsc::channel(QUEUE);
         // Every receiver exists before the first frame is sent.
@@ -326,12 +327,14 @@ impl Core {
             link: self.link.subscribe(),
             demand,
             alive,
+            rpm,
             output: self.fan_output,
         };
         let live_io = LiveIo {
             frames: frames.subscribe(),
             link: self.link.subscribe(),
             fan: demand_rx.clone(),
+            rpm: rpm_rx.clone(),
             live: self.live,
         };
         let agg_io = AggregatorIo {
@@ -365,6 +368,7 @@ impl Core {
             samples,
             ring: ring.clone(),
             fan: demand_rx,
+            rpm: rpm_rx,
             db: db.clone(),
         };
 

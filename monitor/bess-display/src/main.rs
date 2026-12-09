@@ -24,7 +24,8 @@
 //! sends CONFIG).
 //! `--fan-i2c DEVICE` (with `--serial` only) drives the one Expo 3 fan: the
 //! core writes its duty, from the battery temperature curve, to the EMC2101
-//! on that I2C bus (for example `/dev/i2c-1`); no fan speed is read.
+//! on that I2C bus (for example `/dev/i2c-1`) and reads the fan speed from
+//! its tach (the fan on the breakout's fan header).
 //!
 //! `--kiosk` runs full-screen at 1:1 without the demo controls, as on the
 //! Pi. `--screenshots` shows every page in turn at 1:1, saves each as a PNG
