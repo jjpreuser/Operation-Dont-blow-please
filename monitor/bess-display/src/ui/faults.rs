@@ -526,7 +526,7 @@ fn detail(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, st: &mut State, 
         ("Terminal", f(8, 1, "°C")),
         ("Air out", f(9, 1, "°C")),
         ("CG1–CG4", format!("{} mV", cells.join(" / "))),
-        ("Fans", f(12, 0, "%")),
+        ("Fan", f(12, 0, "%")),
     ];
     k.heading(pos2(origin.x, top), "Values at report (raising frame)");
     let tile = Rect::from_min_size(

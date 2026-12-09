@@ -1,7 +1,7 @@
 //! Overview (D14 §3.1; S9.4, S8.1–S8.3, S8.5, S8.6, S8.13, Table B): the
 //! `SoC` and `SoH` gauges, pack voltage, current, power, time to full / empty,
-//! the four temperatures with the maximum marked, today's Ah / Wh, the fans
-//! and the first two active faults.
+//! the four temperatures with the maximum marked, today's Ah / Wh, the fan duty
+//! and speed, and the first two active faults.
 
 #![expect(
     clippy::many_single_char_names,
@@ -216,7 +216,7 @@ pub fn show(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, page: &mut Pag
     k.text_fit(
         fans_r.min + vec2(16.0, 10.0),
         Align2::LEFT_TOP,
-        &format!("Fans · {reason}"),
+        &format!("Fan · {reason}"),
         22.0,
         lab,
         fans_r.width() - 32.0,
@@ -232,13 +232,17 @@ pub fn show(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, page: &mut Pag
         34.0,
         text,
     );
-    // Fan speeds: the tach is not read yet (D10), so no rpm.
+    // Expo 3 (DD-109): one fan, its speed from the EMC2101 tach.
+    let (rpm, rpm_colour) = ctx.live.fan_rpm.map_or_else(
+        || ("-- rpm".to_owned(), kit::GREY),
+        |r| (format!("{r} rpm"), text),
+    );
     k.text(
         pos2(d.right() + 14.0, fans_r.top() + 68.0),
         Align2::LEFT_CENTER,
-        "-- / -- rpm",
+        &rpm,
         26.0,
-        kit::GREY,
+        rpm_colour,
     );
 
     // Active faults, at most two rows (S8.5, S8.10).

@@ -22,7 +22,7 @@ use crate::link::{LinkState, LinkView};
 use crate::live::LiveState;
 use crate::tasks::aggregator::{self, AggregatorIo, AggregatorTask};
 use crate::tasks::detector::{self, DetectorIo, DetectorTask};
-use crate::tasks::fan::{self, FanIo, FanTask};
+use crate::tasks::fan::{self, FanIo, FanOutput, FanTask};
 use crate::tasks::hub::{self, BROADCAST, Clock, QUEUE, SharedRing};
 use crate::tasks::link::{self as link_task, LinkIo, LinkTask};
 use crate::tasks::live::{self, LiveIo, LiveTask};
@@ -32,13 +32,14 @@ use crate::wallclock::utc_text;
 use crate::writer::DbCommand;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use protocol::config::FirmwareVersion;
+use protocol::config::{Config, FirmwareVersion};
 use protocol::messages::FaultBits;
 use protocol::parser::ParserStats;
 use std::future::Future;
 use std::io::{Read, Write};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 use tokio::sync::{broadcast, mpsc as tmpsc, watch};
 
 /// Bytes per read from the port: about 20 ms at 115200 baud.
@@ -192,6 +193,10 @@ pub struct Core {
     ring: SharedRing,
     /// Where the daily backups go and when the last one was made (DD-48).
     backup: Option<(BackupSettings, Option<Timestamp>)>,
+    /// Expo 3 fallback CONFIG and its wait (DD-109); `None` in production.
+    fallback: Option<(Config, Duration)>,
+    /// The fan controller chip (Expo 3, DD-109); `None` = no fan output.
+    fan_output: Option<Box<dyn FanOutput>>,
 }
 
 impl Core {
@@ -215,7 +220,28 @@ impl Core {
             frames_lost: watch::channel(0).0,
             ring: SharedRing::new(),
             backup: None,
+            fallback: None,
+            fan_output: None,
         }
+    }
+
+    /// Expo 3 only (DD-109): when the MCU sends no acceptable CONFIG
+    /// within `after` of `WAIT_CONFIG`, the link installs `config` (with
+    /// the telemetry identity) and goes ONLINE. See
+    /// [`LinkSupervisor::with_fallback_config`](crate::link::LinkSupervisor::with_fallback_config).
+    #[must_use]
+    pub fn with_fallback_config(mut self, config: Config, after: Duration) -> Core {
+        self.fallback = Some((config, after));
+        self
+    }
+
+    /// Expo 3 (DD-109): `fan_controller` writes its duty to `output` on
+    /// every run (one EMC2101, [`crate::emc2101`]). Without this call the
+    /// duty is only shown and stored.
+    #[must_use]
+    pub fn with_fan_output(mut self, output: Box<dyn FanOutput>) -> Core {
+        self.fan_output = Some(output);
+        self
     }
 
     /// Turns on the daily backup (S10.14, DD-48): `settings` says where,
@@ -292,6 +318,7 @@ impl Core {
         let (frames, _) = broadcast::channel(BROADCAST);
         let (samples, samples_rx) = broadcast::channel(BROADCAST);
         let (demand, demand_rx) = watch::channel(None);
+        let (rpm, rpm_rx) = watch::channel(None);
         let (alive, alive_rx) = watch::channel(start);
         let (snapshot_done, snapshot_rx) = tmpsc::channel(QUEUE);
         // Every receiver exists before the first frame is sent.
@@ -300,11 +327,14 @@ impl Core {
             link: self.link.subscribe(),
             demand,
             alive,
+            rpm,
+            output: self.fan_output,
         };
         let live_io = LiveIo {
             frames: frames.subscribe(),
             link: self.link.subscribe(),
             fan: demand_rx.clone(),
+            rpm: rpm_rx.clone(),
             live: self.live,
         };
         let agg_io = AggregatorIo {
@@ -338,14 +368,15 @@ impl Core {
             samples,
             ring: ring.clone(),
             fan: demand_rx,
+            rpm: rpm_rx,
             db: db.clone(),
         };
 
-        let link_h = tokio::spawn(link_task::run(
-            LinkTask::new(start, self.last_firmware),
-            link_io,
-            clock.clone(),
-        ));
+        let mut link_logic = LinkTask::new(start, self.last_firmware);
+        if let Some((config, after)) = self.fallback {
+            link_logic = link_logic.with_fallback_config(config, after);
+        }
+        let link_h = tokio::spawn(link_task::run(link_logic, link_io, clock.clone()));
         let tx_h = tokio::spawn(uart::run_tx(
             UartTx::new(),
             from_link,

@@ -16,6 +16,7 @@ pub mod colour;
 pub mod csv;
 pub mod db;
 pub mod detector;
+pub mod emc2101;
 pub mod estimate;
 pub mod fan;
 pub mod faults;

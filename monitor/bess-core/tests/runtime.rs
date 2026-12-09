@@ -10,9 +10,11 @@ mod common;
 use bess_core::backup::BackupSettings;
 use bess_core::db::{CoreKey, Store, SystemType};
 use bess_core::detector::{DETAIL_CLEARED_WHILE_DOWN, Write};
+use bess_core::emc2101::{self, Written};
 use bess_core::link::{LinkState, LinkView};
 use bess_core::live::{LiveState, Values};
 use bess_core::runtime::{self, Core, Summary, link_pair, startup_events};
+use bess_core::tasks::fan::FanOutput;
 use bess_core::tasks::hub::Clock;
 use bess_core::wallclock::add_ms;
 use bess_core::writer::{self, DEFAULT_SOFT_LIMIT_BYTES, DbCommand, WriterSettings};
@@ -94,12 +96,18 @@ impl Bench {
     /// Starts the core with the wall clock at `utc0` now; `clock: false`
     /// keeps it invalid.
     fn start(utc0: &str, clock: bool) -> Bench {
-        Bench::start_with(utc0, clock, false)
+        Bench::start_with(utc0, clock, false, None)
     }
 
     /// As [`Bench::start`]; `backups` turns on the daily backup into
-    /// `backup/` beside the database (no USB stick).
-    fn start_with(utc0: &str, clock: bool, backups: bool) -> Bench {
+    /// `backup/` beside the database (no USB stick); `fan` is the fan
+    /// output `fan_controller` drives.
+    fn start_with(
+        utc0: &str,
+        clock: bool,
+        backups: bool,
+        fan: Option<Box<dyn FanOutput>>,
+    ) -> Bench {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bess.db");
         let mut store = Store::open(&path).unwrap();
@@ -151,6 +159,9 @@ impl Bench {
                 usb: None,
             };
             core = core.with_backups(settings, None);
+        }
+        if let Some(fan) = fan {
+            core = core.with_fan_output(fan);
         }
         let (live, link_rx) = (core.live(), core.link());
         let (parser, frames_lost) = (core.parser_stats(), core.frames_lost());
@@ -666,7 +677,7 @@ fn the_port_threads_move_the_bytes() {
 
 #[tokio::test(start_paused = true)]
 async fn the_first_backup_comes_5_min_after_start_and_is_recorded() {
-    let b = Bench::start_with("2026-11-24T10:00:00Z", true, true);
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, true, None);
     let dir = b.dir.path().join("backup");
     let recorded = |b: &Bench| {
         b.commands.lock().unwrap().iter().any(|c| {
@@ -707,4 +718,72 @@ async fn the_first_backup_comes_5_min_after_start_and_is_recorded() {
     assert_eq!(status.target, Some(format!("SD card {}", dir.display())));
     assert!(!status.failing());
     assert!(d.details(SystemType::BackupFailed).is_empty());
+}
+
+/// A fan controller chip that takes every duty and reads `rpm` from its
+/// tach (`None` = the read fails).
+#[derive(Debug, Clone)]
+struct Chip {
+    duties: Arc<Mutex<Vec<u8>>>,
+    rpm: Arc<Mutex<Option<u16>>>,
+}
+
+impl FanOutput for Chip {
+    fn write(&mut self, duty_pct: u8) -> Result<Written, emc2101::Error> {
+        self.duties.lock().unwrap().push(duty_pct);
+        Ok(Written::Written)
+    }
+
+    fn read_rpm(&mut self) -> Result<u16, emc2101::Error> {
+        let rpm = *self.rpm.lock().unwrap();
+        rpm.ok_or_else(|| emc2101::Error::Bus(std::io::Error::other("no ACK")))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_fan_speed_reaches_the_screen_and_the_store() {
+    let chip = Chip {
+        duties: Arc::new(Mutex::new(Vec::new())),
+        rpm: Arc::new(Mutex::new(Some(1500))),
+    };
+    let b = Bench::start_with(
+        "2026-11-24T10:00:00Z",
+        true,
+        false,
+        Some(Box::new(chip.clone())),
+    );
+    b.run(0, 3).await;
+    assert!(!chip.duties.lock().unwrap().is_empty(), "duty written");
+    assert_eq!(b.live.borrow().fan_rpm, Some(1500));
+
+    // A failed read: no speed on the screen, none stored.
+    *chip.rpm.lock().unwrap() = None;
+    b.run(4, 5).await;
+    assert_eq!(b.live.borrow().fan_rpm, None);
+
+    *chip.rpm.lock().unwrap() = Some(1500);
+    b.run(6, 1205).await;
+    assert_eq!(b.live.borrow().fan_rpm, Some(1500));
+    let d = b.finish().await;
+    let conn = rusqlite::Connection::open(&d.path).unwrap();
+    let (avg, max, fan2): (f64, f64, Option<f64>) = conn
+        .query_row(
+            "SELECT fan1_rpm_avg, fan1_rpm_max, fan2_rpm_avg FROM agg_10min
+             WHERE ts = '2026-11-24T10:10:00.000Z'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert!((avg - 1500.0).abs() < 1e-9 && (max - 1500.0).abs() < 1e-9);
+    // Expo 3: one fan.
+    assert_eq!(fan2, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_fan_output_there_is_no_speed() {
+    let b = Bench::start("2026-11-24T10:00:00Z", true);
+    b.run(0, 3).await;
+    assert!(b.live.borrow().fan.is_some());
+    assert_eq!(b.live.borrow().fan_rpm, None);
+    b.finish().await;
 }
