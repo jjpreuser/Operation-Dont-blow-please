@@ -53,8 +53,11 @@ pub const PWM_F: u8 = 31;
 pub const PWM_D: u8 = 1;
 /// Spin-up bypassed: the Pi sets the duty itself (DD-57).
 pub const SPIN_UP_VALUE: u8 = 0x00;
-/// Product IDs of the EMC2101 and the EMC2101-R.
-pub const PRODUCT_IDS: [u8; 2] = [0x16, 0x28];
+/// Product IDs of the EMC2101 (0x16) and the EMC2101-R (0x28), and 0x26:
+/// not in the datasheet, but one Expo 3 breakout reads 0x26 on every read
+/// (maker 0x5D, revision 0x01) and works as an EMC2101 (settings read back,
+/// tach follows the duty; bench test 2026-12-10).
+pub const PRODUCT_IDS: [u8; 3] = [0x16, 0x26, 0x28];
 /// SMSC / Microchip.
 pub const MANUFACTURER: u8 = 0x5D;
 /// Tach count to rpm: 5 400 000 / count, for a fan with 2 pulses/rev
@@ -473,6 +476,15 @@ mod tests {
         chip.regs[usize::from(reg::PRODUCT_ID)] = 0x28;
         let mut emc = Emc2101::new(chip);
         assert_eq!(emc.set_duty(30).unwrap(), Written::Reinitialised);
+    }
+
+    #[test]
+    fn the_0x26_breakout_is_accepted() {
+        let mut chip = Chip::new();
+        chip.regs[usize::from(reg::PRODUCT_ID)] = 0x26;
+        let mut emc = Emc2101::new(chip);
+        assert_eq!(emc.set_duty(30).unwrap(), Written::Reinitialised);
+        assert_eq!(reg_of(&emc, reg::FAN_SETTING), 19);
     }
 
     #[test]
