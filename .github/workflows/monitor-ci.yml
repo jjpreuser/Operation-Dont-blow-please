@@ -1,6 +1,7 @@
 name: monitor CI
 
-# L0 static checks + L1 unit tests for the Pi monitor app (S1.9, S1.12).
+# L0 static checks + L1 unit tests for the Pi monitor app (S1.9, S1.12), and
+# L3: the real core against the simulated MCU on a virtual serial port.
 # Runs on every push and on pull requests into development and main.
 on:
   push:
@@ -47,3 +48,25 @@ jobs:
           tool: cargo-deny
       - name: L0 – cargo deny check
         run: cargo deny --locked check
+
+  l3:
+    # The real bess-core binary on a virtual serial port (pty) against the
+    # scripted MCU of mcu-sim, one fresh core and database per scenario
+    # (docs/testing/test-levels.md L3; monitor/mcu-sim/README.md).
+    name: L3 – bess-core against the simulated MCU
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: monitor
+      - name: L3 – build and run every scenario
+        run: ./mcu-sim/run-l3.sh
+      - name: Keep the databases and core logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l3-results
+          path: monitor/target/l3/

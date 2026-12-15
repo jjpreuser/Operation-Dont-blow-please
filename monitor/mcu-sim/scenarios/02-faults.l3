@@ -1,0 +1,43 @@
+# Faults from the MCU on the real core: stored within 1 s with code,
+# severity, state and time, cleared when the bit clears (fault-handling.md).
+scenario Faults: stored within 1 s with severity, snapshots for faults only, cleared
+covers S10.5 S8.10 S9.9 S9.10
+
+core start
+mcu boot
+set state charging
+set current 8
+telemetry on
+expect heartbeat accepted within 5s
+
+fault on E13                            # CELL_IMBALANCE, a warning
+expect event E13 open severity WARNING within 1s
+
+set state fault
+fault on E05                            # OVERHEATING, a protection fault
+expect event E05 open severity PROTECTION within 1s
+expect event STATE_CHANGE detail "MCU state CHARGING -> FAULT"
+
+set state estop
+fault on E08                            # ESTOP, critical
+expect event E08 open severity CRITICAL within 1s
+expect event STATE_CHANGE detail "MCU state FAULT -> E-STOP"
+
+# Protection and critical faults get a snapshot, warnings do not (DD-21).
+expect event E05 snapshot within 5s
+expect event E08 snapshot within 5s
+
+fault off E08
+fault off E05
+fault off E13
+set state idle
+expect event E08 cleared within 1s
+expect event E05 cleared within 1s
+expect event E13 cleared within 1s
+expect event E05 count 1                # one event per raise
+expect event STATE_CHANGE detail "MCU state E-STOP -> IDLE"
+
+# The same fault again is a new event.
+fault on E05
+expect event E05 count 2 within 1s
+expect event E05 open

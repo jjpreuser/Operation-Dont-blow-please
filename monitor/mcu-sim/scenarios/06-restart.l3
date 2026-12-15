@@ -1,0 +1,32 @@
+# Start-up and shutdown of the real core (D5 §1, DD-30, DD-37).
+scenario Restarts: clean stop and crash, the gap logged, faults reconciled
+covers S10.17 S9.10 S10.1
+
+core start
+mcu boot
+telemetry on
+expect heartbeat accepted within 5s
+expect event STARTUP count 1
+expect no event LOG_GAP                 # first start: no gap to report
+
+core stop
+expect log "bess-core: stopped; link ONLINE"
+expect event SHUTDOWN count 1
+expect integrity
+
+core start
+expect event STARTUP count 2
+expect event LOG_GAP detail "clean:" count 1
+expect heartbeat accepted within 8s
+
+# A crash with a fault open; the fault clears while the core is down.
+fault on E05
+expect event E05 open within 1s
+core kill
+expect integrity
+fault off E05
+core start
+expect event LOG_GAP detail "crash:" count 1
+expect event SHUTDOWN count 1           # a crash writes no SHUTDOWN
+expect heartbeat accepted within 8s
+expect event E05 cleared within 5s      # reconciled with the MCU (DD-37)
