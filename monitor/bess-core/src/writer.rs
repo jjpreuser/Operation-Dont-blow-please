@@ -31,20 +31,33 @@ pub enum DbCommand {
     Event(NewEvent),
     /// A validated CONFIG and the `CONFIG_ACK` status it got (DD-43).
     McuConfig {
+        /// Receive time, UTC.
         received: Timestamp,
+        /// The CONFIG.
         config: Box<Config>,
+        /// The `CONFIG_ACK` status it got.
         status: AckStatus,
     },
     /// A `core_state` value (`maintenance`: `last_alive_ts`).
-    CoreState { key: CoreKey, value: String },
+    CoreState {
+        /// The key.
+        key: CoreKey,
+        /// The value, as text.
+        value: String,
+    },
     /// The daily job (DD-47, `aggregator`); `capacity_ah` from the installed
     /// CONFIG.
     DailyJob {
+        /// The time the job runs, UTC.
         now: Timestamp,
+        /// Pack capacity from the installed CONFIG, Ah.
         capacity_ah: Option<f64>,
     },
     /// The size guard (`maintenance`, after a snapshot is complete, D3 §4).
-    SizeGuard { now: Timestamp },
+    SizeGuard {
+        /// The time it runs, UTC.
+        now: Timestamp,
+    },
 }
 
 /// What the writer needs besides the commands.

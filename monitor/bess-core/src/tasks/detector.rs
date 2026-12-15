@@ -102,6 +102,7 @@ impl DetectorTask {
         self.det.poll(now)
     }
 
+    /// When [`DetectorTask::poll`] must run next; `None` when nothing waits.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Instant> {
         self.det.next_deadline()
@@ -122,7 +123,9 @@ impl DetectorTask {
 /// The channels of the `event_detector` task.
 #[derive(Debug)]
 pub struct DetectorIo {
+    /// The MCU frames, in arrival order.
     pub frames: broadcast::Receiver<McuFrame>,
+    /// To `db_writer`.
     pub db: std::sync::mpsc::Sender<DbCommand>,
     /// "A snapshot is complete" to `maintenance`.
     pub snapshot_done: mpsc::Sender<()>,

@@ -44,11 +44,13 @@ pub const PARALLEL_CELLS: u8 = 3;
 pub const REQUIRED_NTC_MASK: u8 = 0b0001;
 /// Fewest and most active points in a fan table.
 pub const MIN_POINTS: u8 = 2;
+/// Most active points in a fan table.
 pub const MAX_POINTS: u8 = 8;
 /// Slots per fan table, active or not.
 pub const TABLE_SLOTS: usize = MAX_POINTS as usize;
 /// Encoding bounds for temperatures, 0.1 °C (§7: not operating limits).
 pub const TEMPERATURE_MIN_DECI_C: i16 = -300;
+/// Highest encodable temperature, 110.0 °C.
 pub const TEMPERATURE_MAX_DECI_C: i16 = 1100;
 /// Upper bound of `soc_max_centi_pct` (100.00 %).
 pub const SOC_FULL_CENTI_PCT: u16 = 10_000;
@@ -60,8 +62,11 @@ const POINT_LEN: usize = 5;
 /// Firmware version, three semantic-version components (offsets 10–12, S1.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FirmwareVersion {
+    /// Major version.
     pub major: u8,
+    /// Minor version.
     pub minor: u8,
+    /// Patch version.
     pub patch: u8,
 }
 
@@ -164,8 +169,11 @@ impl fmt::Display for Table {
 pub struct ConfigFlags(pub u16);
 
 impl ConfigFlags {
+    /// Bit 0: the battery table has expected RPMs.
     pub const BATTERY_RPM_CALIBRATED: u16 = 1 << 0;
+    /// Bit 1: the air table has expected RPMs.
     pub const AIR_RPM_CALIBRATED: u16 = 1 << 1;
+    /// Bits 2–15, which must be zero.
     pub const RESERVED: u16 = !(Self::BATTERY_RPM_CALIBRATED | Self::AIR_RPM_CALIBRATED);
 
     /// The flag bit as sent; see [`Config::rpm_calibrated`] for whether the
@@ -212,6 +220,7 @@ impl FanPoint {
 pub struct FanTable {
     /// Active points, 2–8 when valid (offset 106 or 107).
     pub count: u8,
+    /// The 8 slots; only the first `count` are active.
     pub points: [FanPoint; TABLE_SLOTS],
 }
 
@@ -307,12 +316,16 @@ pub struct Config {
 
     /// State-of-charge operating window, 0.01 % (offsets 80 and 82).
     pub soc_min_centi_pct: u16,
+    /// Top of the state-of-charge window, 0.01 % (offset 82).
     pub soc_max_centi_pct: u16,
 
     /// Fan hysteresis, 0.1 °C (offsets 84–90).
     pub battery_fan_on_deci_c: i16,
+    /// Battery fan turns off at or below this, 0.1 °C (offset 86).
     pub battery_fan_off_deci_c: i16,
+    /// Air fan turns on at or above this, 0.1 °C (offset 88).
     pub air_fan_on_deci_c: i16,
+    /// Air fan turns off at or below this, 0.1 °C (offset 90).
     pub air_fan_off_deci_c: i16,
     /// Lowest duty while a fan is on, % (offset 92).
     pub fan_min_pct: u8,
@@ -420,6 +433,7 @@ impl Config {
         }
     }
 
+    /// Encodes to the 190 payload bytes.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; CONFIG_LEN] {
         let mut b = [0; CONFIG_LEN];
@@ -483,6 +497,7 @@ impl Config {
         b
     }
 
+    /// The identity of this CONFIG (`boot_counter`, `config_revision`).
     #[must_use]
     pub fn identity(&self) -> Identity {
         Identity {
@@ -501,6 +516,7 @@ impl Config {
         }
     }
 
+    /// The battery or air fan table.
     #[must_use]
     pub fn table(&self, table: Table) -> &FanTable {
         match table {
@@ -820,12 +836,18 @@ pub enum Violation {
     ReservedByte(u8),
     /// A slot past `count` is not all zero.
     InactivePointNotZero {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
     },
+    /// `chemistry` is not LFP (1).
     Chemistry(u8),
+    /// `series_groups` is not the 4 of this build.
     SeriesGroups(u8),
+    /// `parallel_cells` is not the 3 of this build.
     ParallelCells(u8),
+    /// `capacity_mAh` is 0.
     ZeroCapacity,
     /// A required NTC ([`REQUIRED_NTC_MASK`]) missing from the mask.
     MissingNtc(u8),
@@ -835,66 +857,95 @@ pub enum Violation {
     FanOfflineAction(u8),
     /// RPM flag set, but active point `index` has a nonzero duty and RPM 0.
     CalibrationIncomplete {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
     },
     /// RPM flag clear, but active point `index` has a nonzero RPM.
     RpmWithoutCalibration {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
     },
     /// Count outside 2–8.
     PointCount {
+        /// Which fan table.
         table: Table,
+        /// The count sent.
         count: u8,
     },
     /// Active point temperature outside −300..1100.
     PointTemperatureOutOfRange {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
+        /// The temperature sent, 0.1 °C.
         value: i16,
     },
+    /// An active point with a duty above 100 %.
     DutyAbove100 {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
+        /// The duty sent, %.
         duty: u8,
     },
     /// Point `index` is not warmer than the one before it.
     TemperaturesNotIncreasing {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
     },
     /// Point `index` has a lower duty than the one before it.
     DutyDecreasing {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
     },
     /// First point above the off point or not 0 %.
     FirstPoint {
+        /// Which fan table.
         table: Table,
     },
+    /// The last active point is not 100 %.
     LastPointNot100 {
+        /// Which fan table.
         table: Table,
     },
     /// Point at or above the on point with a duty below `fan_min_pct`.
     BelowFanMin {
+        /// Which fan table.
         table: Table,
+        /// The point index, 0 first.
         index: usize,
     },
     /// `lower` must be strictly below `upper`.
     Order {
+        /// Name of the field that must be lower.
         lower: &'static str,
+        /// Name of the field that must be higher.
         upper: &'static str,
     },
     /// Not `min < max <= 10000`.
     SocRange {
+        /// `soc_min_centi_pct` sent.
         min: u16,
+        /// `soc_max_centi_pct` sent.
         max: u16,
     },
+    /// The named timing field is 0.
     ZeroPeriod(&'static str),
     /// A fixed temperature field outside −300..1100.
     TemperatureOutOfRange {
+        /// Name of the field.
         field: &'static str,
+        /// The value sent, 0.1 °C.
         value: i16,
     },
 }
@@ -985,7 +1036,9 @@ pub enum Rejection {
     UnsupportedSchema(u16),
     /// The CONFIG belongs to another boot or revision than the MCU reports.
     IdentityMismatch {
+        /// The identity in the CONFIG.
         config: Identity,
+        /// The identity in the latest TELEMETRY.
         telemetry: Identity,
     },
     /// At least one content rule broken, all listed.

@@ -92,6 +92,7 @@ pub struct Options {
     pub tz: TimeZone,
     /// The signal columns (S10.11: a chosen set of values).
     pub signals: SignalSet,
+    /// Separator and decimal mark.
     pub format: Format,
 }
 

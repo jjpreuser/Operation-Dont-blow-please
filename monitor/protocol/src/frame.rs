@@ -13,7 +13,9 @@
 use crate::crc::crc16;
 use std::fmt;
 
+/// The two header bytes that start every frame.
 pub const HEADER: [u8; 2] = [0xAA, 0x55];
+/// The protocol version this crate speaks (UART draft V3).
 pub const PROTOCOL_VERSION: u8 = 0x03;
 /// Header, version, id, length and sequence.
 pub const PREFIX_LEN: usize = 6;
@@ -21,12 +23,15 @@ pub const PREFIX_LEN: usize = 6;
 pub const OVERHEAD: usize = PREFIX_LEN + 2;
 /// Largest payload of any known message (CONFIG).
 pub const MAX_PAYLOAD_LEN: usize = MessageId::Config.payload_len();
+/// Longest frame: the CONFIG payload plus [`OVERHEAD`].
 pub const MAX_FRAME_LEN: usize = MAX_PAYLOAD_LEN + OVERHEAD;
 
 /// Which side sends a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
+    /// From the MCU to the Pi: TELEMETRY, `FAULT_UPDATE`, CONFIG, `RESET_ACK`.
     McuToPi,
+    /// From the Pi to the MCU: HEARTBEAT, `CONFIG_ACK`, `CONFIG_REQUEST`, `FAULT_RESET`.
     PiToMcu,
 }
 
@@ -34,17 +39,26 @@ pub enum Direction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum MessageId {
+    /// Periodic snapshot, 38 bytes.
     Telemetry = 0x01,
+    /// Snapshot sent when a fault changes, 38 bytes.
     FaultUpdate = 0x02,
+    /// The Pi's installed CONFIG identity, 8 bytes.
     Heartbeat = 0x10,
+    /// Battery configuration, limits and fan tables, 190 bytes.
     Config = 0x20,
+    /// The Pi's verdict on a CONFIG, 9 bytes.
     ConfigAck = 0x21,
+    /// The Pi asks for the CONFIG, no payload.
     ConfigRequest = 0x22,
+    /// The PIN-protected fault reset, 12 bytes.
     FaultReset = 0x30,
+    /// The MCU's answer to a `FAULT_RESET`, 13 bytes.
     ResetAck = 0x31,
 }
 
 impl MessageId {
+    /// Every message id, in id order.
     pub const ALL: [MessageId; 8] = [
         MessageId::Telemetry,
         MessageId::FaultUpdate,
@@ -108,18 +122,24 @@ impl TryFrom<u8> for MessageId {
 /// A frame that passed version, id, length and CRC checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
+    /// The message id.
     pub id: MessageId,
+    /// The sender's sequence number.
     pub sequence: u8,
     /// Exactly `id.payload_len()` bytes.
     pub payload: Vec<u8>,
 }
 
+/// Why a frame could not be built.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EncodeError {
     /// The payload length does not match the message id.
     WrongLength {
+        /// The message id.
         id: MessageId,
+        /// The payload length this id needs.
         expected: usize,
+        /// The payload length given.
         actual: usize,
     },
 }

@@ -29,6 +29,7 @@ pub struct ParserStats {
     pub unknown_id: u64,
     /// Payload length does not match the id.
     pub length_errors: u64,
+    /// Frames whose CRC-16 does not match.
     pub crc_errors: u64,
     /// Bytes skipped while searching for a header (garbage and bad frames).
     pub discarded_bytes: u64,
@@ -42,6 +43,8 @@ impl ParserStats {
     }
 }
 
+/// Finds frames in a byte stream (§3): resynchronises on the header after
+/// garbage or a bad frame and counts every rejection in [`ParserStats`].
 pub struct FrameParser {
     accept: Direction,
     buf: [u8; BUF_CAP],
@@ -62,6 +65,7 @@ impl FrameParser {
         }
     }
 
+    /// The counters so far.
     #[must_use]
     pub fn stats(&self) -> ParserStats {
         self.stats

@@ -41,6 +41,7 @@ impl SimMcu {
         }
     }
 
+    /// The CONFIG it sends.
     #[must_use]
     pub fn config(&self) -> &Config {
         &self.config
@@ -53,6 +54,7 @@ impl SimMcu {
         &mut self.config
     }
 
+    /// The identity of its CONFIG, also sent in every TELEMETRY.
     #[must_use]
     pub fn identity(&self) -> Identity {
         self.config.identity()

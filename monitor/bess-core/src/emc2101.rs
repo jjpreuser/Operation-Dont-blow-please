@@ -29,15 +29,25 @@ pub const ADDRESS: u16 = 0x4C;
 
 /// Registers (EMC2101 datasheet rev 2.54).
 pub mod reg {
+    /// Configuration.
     pub const CONFIG: u8 = 0x03;
+    /// Tach reading, low byte.
     pub const TACH_LSB: u8 = 0x46;
+    /// Tach reading, high byte.
     pub const TACH_MSB: u8 = 0x47;
+    /// Fan configuration.
     pub const FAN_CONFIG: u8 = 0x4A;
+    /// Fan spin-up configuration.
     pub const SPIN_UP: u8 = 0x4B;
+    /// Fan setting (the duty).
     pub const FAN_SETTING: u8 = 0x4C;
+    /// PWM frequency.
     pub const PWM_FREQUENCY: u8 = 0x4D;
+    /// PWM frequency divide.
     pub const PWM_DIVIDE: u8 = 0x4E;
+    /// Product id.
     pub const PRODUCT_ID: u8 = 0xFD;
+    /// Manufacturer id.
     pub const MANUFACTURER_ID: u8 = 0xFE;
 }
 
@@ -121,10 +131,22 @@ pub enum Error {
     /// The bus transfer failed.
     Bus(io::Error),
     /// Another chip answers at [`ADDRESS`].
-    NotEmc2101 { product: u8, maker: u8 },
+    NotEmc2101 {
+        /// The product id read.
+        product: u8,
+        /// The manufacturer id read.
+        maker: u8,
+    },
     /// A register does not hold what was just written, also after a new
     /// initialisation.
-    ReadBack { register: u8, wrote: u8, read: u8 },
+    ReadBack {
+        /// The register.
+        register: u8,
+        /// The value written.
+        wrote: u8,
+        /// The value read back.
+        read: u8,
+    },
 }
 
 impl fmt::Display for Error {

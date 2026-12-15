@@ -1,3 +1,6 @@
+//! Frame parser: the reference frames in any split, garbage and bad frames
+//! skipped and counted, frames for the other direction, random noise.
+
 mod common;
 
 use common::*;

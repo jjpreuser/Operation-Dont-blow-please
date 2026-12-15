@@ -29,6 +29,7 @@ pub struct RingEntry {
     pub utc: Option<Timestamp>,
     /// MCU state in that TELEMETRY (stored with snapshot rows).
     pub state: McuState,
+    /// The signal values.
     pub signals: Signals,
 }
 
@@ -45,6 +46,7 @@ impl Default for RingBuffer {
 }
 
 impl RingBuffer {
+    /// An empty buffer.
     #[must_use]
     pub fn new() -> RingBuffer {
         RingBuffer {
@@ -69,11 +71,13 @@ impl RingBuffer {
         }
     }
 
+    /// The number of samples held.
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    /// Whether it holds no sample.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()

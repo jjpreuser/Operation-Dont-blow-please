@@ -37,6 +37,7 @@ impl Default for UartRx {
 }
 
 impl UartRx {
+    /// A reader with an empty frame parser.
     #[must_use]
     pub fn new() -> UartRx {
         UartRx {
@@ -127,6 +128,7 @@ impl Default for UartTx {
 }
 
 impl UartTx {
+    /// A writer whose first frame gets sequence 0.
     #[must_use]
     pub fn new() -> UartTx {
         UartTx {

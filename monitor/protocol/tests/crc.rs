@@ -1,3 +1,6 @@
+//! CRC-16 (UART draft §3): the check value, the empty input, every
+//! reference frame and a single bit flip.
+
 mod common;
 
 use common::*;

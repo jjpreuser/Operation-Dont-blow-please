@@ -86,6 +86,7 @@ pub struct FanTask {
 }
 
 impl FanTask {
+    /// A task that has not evaluated yet.
     #[must_use]
     pub fn new() -> FanTask {
         FanTask::default()
@@ -200,8 +201,11 @@ impl FanTask {
 /// The channels of the `fan_controller` task.
 #[derive(Debug)]
 pub struct FanIo {
+    /// The MCU frames.
     pub frames: broadcast::Receiver<McuFrame>,
+    /// The link, for the installed CONFIG.
     pub link: watch::Receiver<LinkView>,
+    /// The duty and the rule that set it, for the other tasks.
     pub demand: watch::Sender<Option<FanDemand>>,
     /// When the task last evaluated the rules and the duty reached the fan
     /// (the DD-26 gate).

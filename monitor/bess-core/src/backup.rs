@@ -38,7 +38,9 @@ pub struct BackupSettings {
 /// Which kind of target a copy went to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {
+    /// The USB stick.
     Usb,
+    /// The SD card folder, when no USB stick is ready.
     Sd,
 }
 
@@ -54,7 +56,9 @@ impl fmt::Display for TargetKind {
 /// A target folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
+    /// USB stick or SD card.
     pub kind: TargetKind,
+    /// The folder the backups go to.
     pub dir: PathBuf,
 }
 
@@ -67,8 +71,11 @@ impl fmt::Display for Target {
 /// A backup that was made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Done {
+    /// Where it went.
     pub target: Target,
+    /// The backup file.
     pub file: PathBuf,
+    /// Its size in bytes.
     pub bytes: u64,
     /// Old backups and stale `.part` files deleted.
     pub removed: usize,
@@ -79,7 +86,9 @@ pub struct Done {
 /// A backup that failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failed {
+    /// Where it was meant to go.
     pub target: Target,
+    /// What went wrong.
     pub reason: String,
 }
 

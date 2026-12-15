@@ -28,6 +28,7 @@ use protocol::config::Config;
 /// How a value is coloured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum Level {
+    /// Plain: within the normal range.
     #[default]
     Normal,
     /// Yellow: warning level.
@@ -70,12 +71,19 @@ impl Default for WarningLevels {
 /// The colour of each coloured value of a [`Sample`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SampleLevels {
+    /// Pack current.
     pub current: Level,
+    /// Cell groups 1–4.
     pub cell: [Level; 4],
+    /// NTC1, core cell.
     pub t_cell: Level,
+    /// NTC2, terminal joint.
     pub t_terminal: Level,
+    /// NTC3, air outlet.
     pub t_air_out: Level,
+    /// NTC4, air inlet.
     pub t_air_in: Level,
+    /// State of charge.
     pub soc: Level,
 }
 

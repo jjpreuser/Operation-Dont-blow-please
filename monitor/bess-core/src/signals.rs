@@ -50,6 +50,7 @@ pub struct Signals {
     pub fan_duty_pct: Option<f64>,
     /// Measured speed per fan (DD-58); `None` until the tach is read.
     pub fan1_rpm: Option<f64>,
+    /// Measured speed of fan 2.
     pub fan2_rpm: Option<f64>,
 }
 

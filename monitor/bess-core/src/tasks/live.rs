@@ -25,6 +25,7 @@ pub struct LiveTask {
 }
 
 impl LiveTask {
+    /// A task that has seen no frame.
     #[must_use]
     pub fn new() -> LiveTask {
         LiveTask::default()
@@ -53,10 +54,15 @@ pub fn initial() -> LiveState {
 /// The channels of the `live_state` task.
 #[derive(Debug)]
 pub struct LiveIo {
+    /// The MCU frames.
     pub frames: broadcast::Receiver<McuFrame>,
+    /// The link view.
     pub link: watch::Receiver<LinkView>,
+    /// The fan duty.
     pub fan: watch::Receiver<Option<FanDemand>>,
+    /// The measured fan speeds and the stopped fans.
     pub rpm: watch::Receiver<FanStatus>,
+    /// The screen contents.
     pub live: watch::Sender<LiveState>,
 }
 

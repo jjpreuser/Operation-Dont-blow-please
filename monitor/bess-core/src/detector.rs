@@ -63,8 +63,11 @@ fn ms(d: Duration) -> i64 {
 /// One 1 s row of a snapshot.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SnapshotRow {
+    /// Receive time, UTC.
     pub ts: Timestamp,
+    /// MCU state in that TELEMETRY.
     pub state: McuState,
+    /// The signal values.
     pub signals: Signals,
 }
 
@@ -86,12 +89,18 @@ pub enum SnapshotPart {
     None,
     /// A new snapshot with the rows from before the fault.
     Start {
+        /// Start of the snapshot window, 60 s before the fault.
         ts_start: Timestamp,
+        /// End of the snapshot window, 60 s after the fault.
         ts_end: Timestamp,
+        /// The rows already in the ring buffer.
         rows: Vec<SnapshotRow>,
     },
     /// The fault falls inside the open snapshot, which now ends later.
-    Extend { ts_end: Timestamp },
+    Extend {
+        /// The new end of the snapshot window.
+        ts_end: Timestamp,
+    },
 }
 
 /// One thing for `db_writer` to do, in order.
@@ -100,13 +109,18 @@ pub enum Write {
     /// A fault or warning raised, with its snapshot part; the event is
     /// linked to that snapshot.
     Raise {
+        /// The FAULT or WARNING event.
         event: NewEvent,
+        /// What happens to the snapshots.
         snapshot: SnapshotPart,
     },
     /// The open event of this code cleared; `detail` is added to it.
     Clear {
+        /// The fault code.
         code: u8,
+        /// Clear time, UTC.
         ts: Timestamp,
+        /// Added to the event's `detail`.
         detail: Option<String>,
     },
     /// A system event (`STATE_CHANGE`, `FRAMES_LOST`).
@@ -126,6 +140,7 @@ pub struct Frame<'a> {
     pub utc: Timestamp,
     /// Frame envelope sequence number.
     pub sequence: u8,
+    /// The decoded payload.
     pub telemetry: &'a Telemetry,
     /// The link state after the link supervisor handled this frame.
     pub link: LinkState,

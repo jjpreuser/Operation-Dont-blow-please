@@ -10,6 +10,8 @@ publish = false # internal crates, never on crates.io
 
 [workspace.lints.rust]
 warnings = "deny"
+# Every public item has a doc comment (S1.14).
+missing_docs = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

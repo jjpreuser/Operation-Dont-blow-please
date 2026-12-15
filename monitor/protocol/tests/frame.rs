@@ -1,3 +1,6 @@
+//! Frame envelope: ids and lengths as in the draft, the reference frames
+//! encoded byte for byte, wrong lengths, and the sequence counter.
+
 mod common;
 
 use common::*;
