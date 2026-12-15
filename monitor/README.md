@@ -69,6 +69,8 @@ cargo run -p bess-display -- --data DIR  # keep the database and exports in DIR
 cargo run -p bess-display -- --screenshots DIR  # a PNG of every page in DIR, then close
 ```
 
+How to read and use each page: [`docs/user-guide.md`](../docs/user-guide.md); every setting: [`docs/configuration.md`](../docs/configuration.md).
+
 The screen follows the D14 mockup (`docs/design/mockups/screen-layout.html`)
 with the core's real data: the live state, the ring buffer and the database
 (graphs, fault log, event log, usage totals). What the core does not have yet
