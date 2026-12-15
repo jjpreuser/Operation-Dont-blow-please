@@ -125,17 +125,28 @@ pub enum Check {
     Event(EventMatch),
     /// No stored event matches, checked once.
     NoEvent(EventMatch),
-    /// The newest snapshot of this fault has 1 s rows from `before` ahead
-    /// of the raise to `after` past it.
+    /// The newest snapshot of this fault reaches `before` back from the
+    /// raise and has 1 s rows to `after` past it.
     Snapshot {
         code: u8,
-        before: Duration,
+        before: Before,
         after: Duration,
     },
     /// `PRAGMA integrity_check` of the core's database.
     Integrity,
     /// The core's stderr contains this text.
     Log(String),
+}
+
+/// How far a fault snapshot reaches back before the raise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Before {
+    /// Its first row is at least this long before the raise: the full
+    /// window from the ring buffer (`before 55s`).
+    AtLeast(Duration),
+    /// Its first row is at most this long before the raise: all that a
+    /// ring buffer filled since start-up holds (`before at most 15s`).
+    AtMost(Duration),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -423,9 +434,14 @@ fn expect(words: &[&str]) -> Result<Step, String> {
             }
             Check::NoEvent(m)
         }
+        ["snapshot", code, "before", "at", "most", b, "after", a] => Check::Snapshot {
+            code: fault_code(code)?,
+            before: Before::AtMost(duration(b)?),
+            after: duration(a)?,
+        },
         ["snapshot", code, "before", b, "after", a] => Check::Snapshot {
             code: fault_code(code)?,
-            before: duration(b)?,
+            before: Before::AtLeast(duration(b)?),
             after: duration(a)?,
         },
         ["integrity"] => Check::Integrity,
@@ -627,7 +643,8 @@ mod tests {
                 "expect heartbeat accepted\nexpect heartbeat waiting within 5s\n\
                  expect heard config-request\nexpect heard config-ack rejected within 2s\n\
                  expect silent 4s\nexpect integrity\nexpect log \"frames lost\"\n\
-                 expect snapshot E05 before 55s after 55s within 20s"
+                 expect snapshot E05 before 55s after 55s within 20s\n\
+                 expect snapshot E07 before at most 15s after 0s"
             ),
             [
                 Step::Expect {
@@ -661,10 +678,18 @@ mod tests {
                 Step::Expect {
                     check: Check::Snapshot {
                         code: 5,
-                        before: Duration::from_secs(55),
+                        before: Before::AtLeast(Duration::from_secs(55)),
                         after: Duration::from_secs(55)
                     },
                     within: Duration::from_secs(20)
+                },
+                Step::Expect {
+                    check: Check::Snapshot {
+                        code: 7,
+                        before: Before::AtMost(Duration::from_secs(15)),
+                        after: Duration::ZERO
+                    },
+                    within: DEFAULT_WITHIN
                 },
             ]
         );

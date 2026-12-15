@@ -2,7 +2,7 @@
 //! snapshots, through `bess-core`'s own read-only queries (the ones the
 //! screen and the API use), so a check sees what a user would see.
 
-use crate::script::{EventMatch, EventName};
+use crate::script::{Before, EventMatch, EventName};
 use bess_core::db::{EventLog, Store, StoredEvent};
 use std::path::Path;
 use std::time::Duration;
@@ -98,8 +98,8 @@ pub fn no_event(events: &[StoredEvent], m: &EventMatch) -> Result<(), String> {
     }
 }
 
-/// `Ok` when the newest snapshot of fault `code` holds 1 s rows from
-/// `before` ahead of the raise to `after` past it (DD-07, S10.6).
+/// `Ok` when the newest snapshot of fault `code` reaches `before` back
+/// from the raise and holds 1 s rows to `after` past it (DD-07, S10.6).
 ///
 /// # Errors
 ///
@@ -108,7 +108,7 @@ pub fn snapshot(
     store: &Store,
     events: &[StoredEvent],
     code: u8,
-    before: Duration,
+    before: Before,
     after: Duration,
 ) -> Result<(), String> {
     let Some(raise) = events.iter().find(|e| e.code == Some(code)) else {
@@ -125,22 +125,40 @@ pub fn snapshot(
         return Err(format!("snapshot {id} of E{code:02} has no rows"));
     };
     let at = raise.ts.as_millisecond();
-    let from = at - millis(before);
-    let to = at + millis(after);
-    if first.ts.as_millisecond() <= from && last.ts.as_millisecond() >= to {
+    if spans(
+        first.ts.as_millisecond(),
+        last.ts.as_millisecond(),
+        at,
+        before,
+        after,
+    ) {
         Ok(())
     } else {
+        let (bound, d) = match before {
+            Before::AtLeast(d) => ("at least", d),
+            Before::AtMost(d) => ("at most", d),
+        };
         Err(format!(
             "snapshot {id} of E{code:02} (raised {}) has {} rows from {} to {}, \
-             want {} s before to {} s after",
+             want {bound} {} s before to {} s after",
             raise.ts,
             rows.len(),
             first.ts,
             last.ts,
-            before.as_secs(),
+            d.as_secs(),
             after.as_secs()
         ))
     }
+}
+
+/// Whether rows from `first` to `last` (Unix ms) around a raise at `at`
+/// reach back as `before` asks and on to at least `after` past it.
+fn spans(first: i64, last: i64, at: i64, before: Before, after: Duration) -> bool {
+    let back = match before {
+        Before::AtLeast(d) => first <= at - millis(d),
+        Before::AtMost(d) => first >= at - millis(d),
+    };
+    back && last >= at + millis(after)
 }
 
 /// `PRAGMA integrity_check` passes (S10.1).
@@ -346,12 +364,38 @@ mod tests {
         let s = store();
         let all = events(&s).unwrap();
         let d = Duration::from_secs(55);
-        assert!(snapshot(&s, &all, 8, d, d).unwrap_err().contains("no E08"));
+        let b = Before::AtLeast(d);
+        assert!(snapshot(&s, &all, 8, b, d).unwrap_err().contains("no E08"));
         assert!(
-            snapshot(&s, &all, 5, d, d)
+            snapshot(&s, &all, 5, b, d)
                 .unwrap_err()
                 .contains("no snapshot")
         );
+    }
+
+    #[test]
+    fn a_full_window_reaches_back_at_least_as_far_as_asked() {
+        let s = Duration::from_secs;
+        let at = 100_000;
+        let full = Before::AtLeast(s(55));
+        assert!(spans(40_000, 160_000, at, full, s(55)));
+        assert!(spans(45_000, 155_000, at, full, s(55)), "boundaries count");
+        assert!(!spans(46_000, 160_000, at, full, s(55)), "starts too late");
+        assert!(!spans(40_000, 154_000, at, full, s(55)), "ends too early");
+    }
+
+    #[test]
+    fn a_start_up_window_reaches_back_no_further_than_asked() {
+        // A fault just after start-up: the ring buffer holds only the few
+        // seconds since the link came up (S10.6).
+        let s = Duration::from_secs;
+        let at = 100_000;
+        let short = Before::AtMost(s(15));
+        assert!(spans(93_000, 160_000, at, short, s(55)));
+        assert!(spans(85_000, 155_000, at, short, s(55)), "boundaries count");
+        assert!(!spans(40_000, 160_000, at, short, s(55)), "a full window");
+        assert!(!spans(84_000, 160_000, at, short, s(55)), "reaches too far");
+        assert!(!spans(93_000, 154_000, at, short, s(55)), "ends too early");
     }
 
     #[test]
