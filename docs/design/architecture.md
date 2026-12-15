@@ -132,7 +132,7 @@ Every task that logs an event or changes `core_state` sends it to `db_writer` (D
 | `bess-display` | bin | Native touchscreen UI on the 5-inch Touch Display 2 (720 × 1280, DD-89); only talks to `bess-api` over the Unix socket. Started 2026-11-23 as a preview (egui, DD-87, DD-93): until `bess-api` exists it runs the `bess-core` core itself (every task, `Core::run`) against a simulated MCU over the real UART bytes, and the screen reads the core's live-state watch (DD-94). |
 | `bess-fan-failsafe` | bin | Small separate program that writes 100 % to both fan controllers over I2C and exits; run by systemd from `ExecStopPost=` of `bess-core` and from an early boot unit (DD-59, [fan-hardware.md](fan-hardware.md) §4). |
 
-Repository layout (DD-71; agreed 2026-11-02) follows S1.3: `/monitor` (this workspace, renamed from `Pi/` on 2026-10-29), `/protocol` (UART specification, the one document for C and Rust, S5.10, with reference frames and the CONFIG validation list), `/firmware` (C, MCU) and `/docs`. `/protocol` and `/firmware` are filled once the firmware team agrees to work in this repository; until then the UART specification stays their draft in `Research/`.
+Repository layout (DD-71; agreed 2026-11-02) follows S1.3: `/monitor` (this workspace, renamed from `Pi/` on 2026-10-29), `/protocol` (UART specification, the one document for C and Rust, S5.10, with reference frames and the CONFIG validation list), `/firmware` (C, MCU) and `/docs`. Revised 2026-12-15 (Jelle): the firmware team keeps the firmware in its own repository and will not move it into this one, so the repository has `/monitor` and `/docs` only; the UART specification stays the firmware team's draft, copied into `Research/`.
 
 ## 4. Decisions
 
@@ -151,7 +151,7 @@ See [decisions.md](decisions.md):
 Agreed 2026-11-02:
 
 - DD-70 (D8 sweep) Tokio tasks plus the `db_writer` thread; state shared only through `watch` / `broadcast` / `mpsc` channels; `uart_tx` is the only serial writer.
-- DD-71 Repository per S1.3: `/monitor`, `/protocol`, `/firmware`, `/docs` (section 3), with a fifth crate `bess-fan-failsafe` (DD-59).
+- DD-71 Repository per S1.3: `/monitor` and `/docs` (section 3; no `/firmware` or `/protocol` since 2026-12-15, the firmware stays in its own repository), with a fifth crate `bess-fan-failsafe` (DD-59).
 
 Proposed 2026-11-02:
 
