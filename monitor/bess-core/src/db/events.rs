@@ -27,7 +27,9 @@ use std::sync::OnceLock;
 pub enum EventKind {
     /// Protection, latched protection or critical: gets a snapshot (DD-21).
     Fault,
+    /// A Table A warning.
     Warning,
+    /// Something the Pi or the link did (the event log).
     System,
 }
 
@@ -44,9 +46,13 @@ impl EventKind {
 /// `event.severity`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventSeverity {
+    /// Table A critical.
     Critical,
+    /// Table A protection.
     Protection,
+    /// Table A latched protection.
     Latched,
+    /// Table A warning.
     Warning,
     /// System events.
     Info,
@@ -78,7 +84,9 @@ impl From<faults::Severity> for EventSeverity {
 /// `event.source`: the MCU, or the Pi itself (E12, DD-39).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventSource {
+    /// Reported by the MCU.
     Mcu,
+    /// Raised by the Pi.
     Pi,
 }
 
@@ -94,27 +102,46 @@ impl EventSource {
 /// `event.system_type` for `SYSTEM` events (D2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemType {
+    /// The core started.
     Startup,
+    /// The core stopped cleanly.
     Shutdown,
+    /// The core was not running for a while: clean stop, crash or power loss (DD-30).
     LogGap,
+    /// The link state changed (DD-80).
     StateChange,
+    /// The MCU restarted: new `boot_counter`.
     McuRestart,
+    /// New `config_revision` in the same boot.
     ConfigChange,
+    /// A CONFIG was installed.
     ConfigAccepted,
+    /// A CONFIG was rejected.
     ConfigRejected,
+    /// The firmware version changed (S7.5).
     FwChange,
+    /// A PIN-protected fault reset request and its result (DD-38).
     FaultReset,
+    /// The clock is not valid (DD-31).
     TimeInvalid,
+    /// The clock stepped by more than 2 s (DD-31).
     TimeAdjusted,
+    /// 5 wrong PINs at the Admin login (DD-103).
     PinLock,
+    /// The size guard deleted the oldest snapshot.
     SnapshotDeleted,
+    /// The daily backup failed.
     BackupFailed,
+    /// An EMC2101 was set up again after a read-back mismatch (DD-57).
     FanCtrlReset,
+    /// Frames lost on the link (DD-66).
     FramesLost,
+    /// A switched-off fan was enabled again (DD-85).
     FanReenabled,
 }
 
 impl SystemType {
+    /// The text stored in `event.system_type`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -147,7 +174,9 @@ pub struct FrameValues {
     /// `None` in `WAIT_CONFIG`: without a CONFIG the measurements are hidden
     /// and not stored (DD-69); state and validity still are.
     pub signals: Option<Signals>,
+    /// MCU state in the frame.
     pub state: McuState,
+    /// Validity bitmap of the frame.
     pub validity: Validity,
 }
 
@@ -156,19 +185,26 @@ pub struct FrameValues {
 pub struct NewEvent {
     /// Receive time (S10.5).
     pub ts: Timestamp,
+    /// FAULT, WARNING or SYSTEM.
     pub kind: EventKind,
     /// Table A code 1–19, 20–32 for an unknown bit (DD-68); `None` for a
     /// system event.
     pub code: Option<u8>,
+    /// The severity.
     pub severity: EventSeverity,
+    /// MCU or Pi.
     pub source: EventSource,
     /// Set for system events only.
     pub system_type: Option<SystemType>,
+    /// The values at report.
     pub frame: Option<FrameValues>,
+    /// Free text.
     pub detail: Option<String>,
     /// From the installed CONFIG (DD-36).
     pub firmware: Option<FirmwareVersion>,
+    /// From the installed CONFIG.
     pub identity: Option<Identity>,
+    /// The snapshot this fault belongs to.
     pub snapshot_id: Option<i64>,
 }
 
@@ -325,11 +361,15 @@ pub enum EventLog {
 /// One stored event as read back for the logs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredEvent {
+    /// Row id.
     pub id: i64,
     /// Receive time (S10.5).
     pub ts: Timestamp,
+    /// FAULT, WARNING or SYSTEM.
     pub kind: EventKind,
+    /// Table A code; `None` for a system event.
     pub code: Option<u8>,
+    /// The severity.
     pub severity: EventSeverity,
     /// As stored, so a type this build does not know still shows.
     pub system_type: Option<String>,
@@ -338,8 +378,11 @@ pub struct StoredEvent {
     pub values: [Option<f64>; crate::signals::SIGNAL_COUNT],
     /// The MCU state of the raising frame.
     pub state: Option<String>,
+    /// When it cleared; `None` while active.
     pub cleared: Option<Timestamp>,
+    /// Free text.
     pub detail: Option<String>,
+    /// The snapshot of this fault.
     pub snapshot_id: Option<i64>,
 }
 

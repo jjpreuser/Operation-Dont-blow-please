@@ -116,6 +116,7 @@ pub type FanSpeeds = [Option<u16>; FANS];
 pub struct FanDemand {
     /// 0–100 %.
     pub duty_pct: u8,
+    /// The rule that set the duty.
     pub reason: Reason,
 }
 

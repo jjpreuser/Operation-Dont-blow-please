@@ -26,6 +26,7 @@ pub const SILENCE_MS: u64 = 3_000;
 pub const NO_DATA_HINT_MS: u64 = 5_000;
 /// TELEMETRY comes every 1 s ± 10 % (S5.8, test-plan.md §2).
 pub const TELEMETRY_PERIOD_MS: u64 = 1_000;
+/// The allowed deviation from [`TELEMETRY_PERIOD_MS`].
 pub const TELEMETRY_TOLERANCE_MS: u64 = 100;
 /// Bytes per hex line.
 const HEX_WIDTH: usize = 16;
@@ -37,9 +38,13 @@ pub struct ProbeStats {
     pub bytes: u64,
     /// Reads that returned data.
     pub reads: u64,
+    /// TELEMETRY frames.
     pub telemetry: u64,
+    /// `FAULT_UPDATE` frames.
     pub fault_updates: u64,
+    /// CONFIG frames.
     pub configs: u64,
+    /// `RESET_ACK` frames.
     pub reset_acks: u64,
     /// Frames whose sequence number was not the previous one plus 1.
     pub sequence_jumps: u64,
@@ -89,11 +94,13 @@ impl Probe {
         }
     }
 
+    /// The counters so far.
     #[must_use]
     pub fn stats(&self) -> ProbeStats {
         self.stats
     }
 
+    /// The frame parser's counters.
     #[must_use]
     pub fn parser_stats(&self) -> ParserStats {
         self.parser.stats()

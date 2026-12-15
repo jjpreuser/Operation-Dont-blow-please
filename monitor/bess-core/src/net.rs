@@ -13,7 +13,9 @@ use std::net::IpAddr;
 /// One address of one interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
+    /// The interface name, such as `eth0` or `wlan0`.
     pub interface: String,
+    /// The address.
     pub ip: IpAddr,
 }
 

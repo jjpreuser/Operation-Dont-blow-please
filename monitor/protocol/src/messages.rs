@@ -14,11 +14,17 @@ use crate::frame::{self, Frame, MessageId};
 use std::fmt;
 use std::num::NonZeroU32;
 
+/// TELEMETRY and `FAULT_UPDATE` payload length in bytes (38).
 pub const TELEMETRY_LEN: usize = MessageId::Telemetry.payload_len();
+/// HEARTBEAT payload length in bytes (8).
 pub const HEARTBEAT_LEN: usize = MessageId::Heartbeat.payload_len();
+/// CONFIG payload length in bytes (190).
 pub const CONFIG_LEN: usize = MessageId::Config.payload_len();
+/// `CONFIG_ACK` payload length in bytes (9).
 pub const CONFIG_ACK_LEN: usize = MessageId::ConfigAck.payload_len();
+/// `FAULT_RESET` payload length in bytes (12).
 pub const FAULT_RESET_LEN: usize = MessageId::FaultReset.payload_len();
+/// `RESET_ACK` payload length in bytes (13).
 pub const RESET_ACK_LEN: usize = MessageId::ResetAck.payload_len();
 
 // Little-endian field access at fixed offsets. Callers pass arrays of the exact
@@ -48,10 +54,15 @@ pub(crate) fn put(b: &mut [u8], at: usize, bytes: &[u8]) {
 /// docs/design/firmware-requests.md §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum McuState {
+    /// 0: idle.
     Idle,
+    /// 1: charging.
     Charging,
+    /// 2: discharging.
     Discharging,
+    /// 3: fault.
     Fault,
+    /// 4: emergency stop.
     EStop,
     /// A byte outside 0–4, kept so it can be shown and logged.
     Unknown(u8),
@@ -92,10 +103,13 @@ pub struct Validity(pub u16);
 impl Validity {
     /// Bits 0–3: cell groups 1–4.
     pub const CELLS: u16 = 0x000F;
+    /// Bit 4: pack voltage.
     pub const PACK_VOLTAGE: u16 = 1 << 4;
+    /// Bit 5: pack current.
     pub const CURRENT: u16 = 1 << 5;
     /// Bits 6–9: NTC1–4.
     pub const NTCS: u16 = 0x03C0;
+    /// Bit 10: state of charge.
     pub const SOC: u16 = 1 << 10;
     /// Every defined bit (0–10).
     pub const DEFINED: u16 = 0x07FF;
@@ -106,11 +120,13 @@ impl Validity {
         index < 4 && self.0 & (1 << index) != 0
     }
 
+    /// Whether the pack voltage is valid.
     #[must_use]
     pub fn pack_voltage(self) -> bool {
         self.0 & Validity::PACK_VOLTAGE != 0
     }
 
+    /// Whether the pack current is valid.
     #[must_use]
     pub fn current(self) -> bool {
         self.0 & Validity::CURRENT != 0
@@ -122,6 +138,7 @@ impl Validity {
         index < 4 && self.0 & (1 << (6 + index)) != 0
     }
 
+    /// Whether the state of charge is valid.
     #[must_use]
     pub fn soc(self) -> bool {
         self.0 & Validity::SOC != 0
@@ -182,11 +199,13 @@ impl FaultBits {
     /// Bits 0–18, E01–E19.
     pub const DEFINED: u32 = 0x0007_FFFF;
 
+    /// Whether no code is asserted.
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
+    /// Whether `code` is asserted.
     #[must_use]
     pub const fn contains(self, code: FaultCode) -> bool {
         self.0 & code.mask() != 0
@@ -254,7 +273,9 @@ pub struct Telemetry {
 /// whether its accepted CONFIG still matches the MCU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Identity {
+    /// The MCU's boot counter, new on every MCU start.
     pub boot_counter: u32,
+    /// The MCU's configuration revision.
     pub config_revision: u32,
 }
 
@@ -268,6 +289,7 @@ impl Telemetry {
         }
     }
 
+    /// Decodes the 38 payload bytes.
     #[must_use]
     pub fn from_bytes(b: &[u8; TELEMETRY_LEN]) -> Telemetry {
         Telemetry {
@@ -285,6 +307,7 @@ impl Telemetry {
         }
     }
 
+    /// Encodes to the 38 payload bytes.
     #[must_use]
     pub fn to_bytes(self) -> [u8; TELEMETRY_LEN] {
         let mut b = [0; TELEMETRY_LEN];
@@ -312,6 +335,7 @@ impl Telemetry {
         self.validity.cell(index).then(|| self.cell_mv[index])
     }
 
+    /// Pack voltage in mV, if valid.
     #[must_use]
     pub fn valid_pack_mv(self) -> Option<u16> {
         self.validity.pack_voltage().then_some(self.pack_mv)
@@ -331,6 +355,7 @@ impl Telemetry {
             .then(|| self.temperature_deci_c[index])
     }
 
+    /// State of charge in 0.01 %, if valid.
     #[must_use]
     pub fn valid_soc_centi_pct(self) -> Option<u16> {
         self.validity.soc().then_some(self.soc_centi_pct)
@@ -340,7 +365,9 @@ impl Telemetry {
 /// HEARTBEAT payload (§8, 8 bytes): the configuration the Pi has installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Heartbeat {
+    /// `boot_counter` of the accepted CONFIG, 0 while there is none.
     pub accepted_boot_counter: u32,
+    /// `config_revision` of the accepted CONFIG, 0 while there is none.
     pub accepted_config_revision: u32,
 }
 
@@ -351,6 +378,7 @@ impl Heartbeat {
         accepted_config_revision: 0,
     };
 
+    /// Decodes the 8 payload bytes.
     #[must_use]
     pub fn from_bytes(b: &[u8; HEARTBEAT_LEN]) -> Heartbeat {
         Heartbeat {
@@ -359,6 +387,7 @@ impl Heartbeat {
         }
     }
 
+    /// Encodes to the 8 payload bytes.
     #[must_use]
     pub fn to_bytes(self) -> [u8; HEARTBEAT_LEN] {
         let mut b = [0; HEARTBEAT_LEN];
@@ -371,9 +400,13 @@ impl Heartbeat {
 /// `CONFIG_ACK` status byte (§8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AckStatus {
+    /// 0: the Pi has installed the CONFIG.
     Accepted,
+    /// 1: the Pi does not support this `schema_version`.
     UnsupportedSchema,
+    /// 2: the CONFIG failed the §7 validation.
     InvalidContent,
+    /// 3: the identity in the CONFIG does not match the TELEMETRY.
     IdentityMismatch,
     /// A byte outside 0–3.
     Unknown(u8),
@@ -406,12 +439,16 @@ impl From<AckStatus> for u8 {
 /// `CONFIG_ACK` payload (§8, 9 bytes): the Pi's verdict on a CONFIG.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConfigAck {
+    /// `boot_counter` of the CONFIG this answers.
     pub boot_counter: u32,
+    /// `config_revision` of the CONFIG this answers.
     pub config_revision: u32,
+    /// The verdict.
     pub status: AckStatus,
 }
 
 impl ConfigAck {
+    /// Decodes the 9 payload bytes.
     #[must_use]
     pub fn from_bytes(b: &[u8; CONFIG_ACK_LEN]) -> ConfigAck {
         ConfigAck {
@@ -421,6 +458,7 @@ impl ConfigAck {
         }
     }
 
+    /// Encodes to the 9 payload bytes.
     #[must_use]
     pub fn to_bytes(self) -> [u8; CONFIG_ACK_LEN] {
         let mut b = [0; CONFIG_ACK_LEN];
@@ -435,8 +473,11 @@ impl ConfigAck {
 /// MCU with this identity. `request_id` is nonzero, and a retry reuses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FaultReset {
+    /// Request id, never 0; the MCU echoes it in `RESET_ACK`.
     pub request_id: NonZeroU32,
+    /// The `boot_counter` the reset is meant for.
     pub target_boot_counter: u32,
+    /// The `config_revision` the reset is meant for.
     pub target_config_revision: u32,
 }
 
@@ -452,6 +493,7 @@ impl FaultReset {
         })
     }
 
+    /// Encodes to the 12 payload bytes.
     #[must_use]
     pub fn to_bytes(self) -> [u8; FAULT_RESET_LEN] {
         let mut b = [0; FAULT_RESET_LEN];
@@ -466,9 +508,11 @@ impl FaultReset {
 /// checks, not that the outputs are on again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResetResult {
+    /// 0: the MCU accepted the reset request.
     Accepted,
     /// A fault is still active or its recovery is incomplete.
     ActiveFault,
+    /// 2: the target identity does not match the MCU's.
     IdentityMismatch,
     /// Not ready, or the configuration is invalid.
     NotReady,
@@ -504,13 +548,18 @@ impl From<ResetResult> for u8 {
 /// caller matches it against its pending request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResetAck {
+    /// The `request_id` of the `FAULT_RESET` this answers.
     pub request_id: u32,
+    /// The MCU's `boot_counter`.
     pub boot_counter: u32,
+    /// The MCU's `config_revision`.
     pub config_revision: u32,
+    /// The MCU's verdict.
     pub result: ResetResult,
 }
 
 impl ResetAck {
+    /// Decodes the 13 payload bytes.
     #[must_use]
     pub fn from_bytes(b: &[u8; RESET_ACK_LEN]) -> ResetAck {
         ResetAck {
@@ -521,6 +570,7 @@ impl ResetAck {
         }
     }
 
+    /// Encodes to the 13 payload bytes.
     #[must_use]
     pub fn to_bytes(self) -> [u8; RESET_ACK_LEN] {
         let mut b = [0; RESET_ACK_LEN];
@@ -535,23 +585,34 @@ impl ResetAck {
 /// Any message of protocol 0x03.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
+    /// TELEMETRY (0x01, MCU to Pi): the periodic snapshot.
     Telemetry(Telemetry),
+    /// `FAULT_UPDATE` (0x02, MCU to Pi): the same snapshot, sent when a fault changes.
     FaultUpdate(Telemetry),
+    /// HEARTBEAT (0x10, Pi to MCU): the CONFIG the Pi has installed.
     Heartbeat(Heartbeat),
     /// The raw CONFIG payload, not yet decoded or validated (§6–7).
     Config(Box<[u8; CONFIG_LEN]>),
+    /// `CONFIG_ACK` (0x21, Pi to MCU): the verdict on a CONFIG.
     ConfigAck(ConfigAck),
+    /// `CONFIG_REQUEST` (0x22, Pi to MCU): asks for the CONFIG again; no payload.
     ConfigRequest,
+    /// `FAULT_RESET` (0x30, Pi to MCU): the PIN-protected fault reset.
     FaultReset(FaultReset),
+    /// `RESET_ACK` (0x31, MCU to Pi): the answer to a `FAULT_RESET`.
     ResetAck(ResetAck),
 }
 
+/// Why a payload could not be decoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
     /// The payload length does not match the message id.
     WrongLength {
+        /// The message id.
         id: MessageId,
+        /// The payload length this id needs.
         expected: usize,
+        /// The payload length received.
         actual: usize,
     },
     /// A `FAULT_RESET` with `request_id` 0, which §8 forbids.
@@ -583,6 +644,7 @@ fn exact<const N: usize>(id: MessageId, payload: &[u8]) -> Result<&[u8; N], Deco
 }
 
 impl Message {
+    /// The id this message is sent under.
     #[must_use]
     pub fn id(&self) -> MessageId {
         match self {

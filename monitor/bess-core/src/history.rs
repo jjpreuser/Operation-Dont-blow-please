@@ -58,14 +58,18 @@ impl Tier {
 /// A tier that lives in the database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AggTable {
+    /// The 10-minute aggregates (`agg_10min`).
     TenMin,
+    /// The daily records (`agg_daily`).
     Daily,
 }
 
 /// A UTC time range, `from` included, `to` excluded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Range {
+    /// Start, included.
     pub from: Timestamp,
+    /// End, excluded.
     pub to: Timestamp,
 }
 
@@ -88,9 +92,13 @@ pub fn choose_tier(range: &Range, now: Timestamp, coarser: Option<Tier>) -> Tier
 /// Charge, energy and cycles over an interval: the aggregate tiers only.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Totals {
+    /// Charge into the pack, Ah.
     pub ah_chg: f64,
+    /// Charge out of the pack, Ah.
     pub ah_dis: f64,
+    /// Energy into the pack, Wh.
     pub wh_chg: f64,
+    /// Energy out of the pack, Wh.
     pub wh_dis: f64,
     /// Daily records only (S10.4); `None` without `CAP_AH`.
     pub equiv_cycles: Option<f64>,
@@ -115,10 +123,12 @@ pub struct Point {
 /// for the 1 s CSV exports.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SampleRow {
+    /// Sample time, UTC.
     pub ts: Timestamp,
     /// The shown state text (`IDLE`, `CHARGING`, …), as stored with snapshot
     /// rows.
     pub state: Option<String>,
+    /// Per signal, in [`SIGNAL_COLUMNS`] order; `None` where not valid.
     pub values: [Option<f64>; SIGNAL_COUNT],
 }
 

@@ -30,8 +30,11 @@ pub const CLOSE_AFTER_MS: i64 = 2000;
 /// signal had no valid value in it (DD-41).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Stat {
+    /// Lowest valid value.
     pub min: Option<f64>,
+    /// Mean of the valid values.
     pub avg: Option<f64>,
+    /// Highest valid value.
     pub max: Option<f64>,
 }
 
@@ -44,9 +47,13 @@ pub struct AggRow {
     pub sample_count: u32,
     /// Per signal, in `SIGNAL_COLUMNS` order.
     pub stats: [Stat; SIGNAL_COUNT],
+    /// Charge into the pack, Ah.
     pub ah_chg: f64,
+    /// Charge out of the pack, Ah.
     pub ah_dis: f64,
+    /// Energy into the pack, Wh.
     pub wh_chg: f64,
+    /// Energy out of the pack, Wh.
     pub wh_dis: f64,
 }
 
@@ -157,6 +164,7 @@ pub struct Aggregator {
 }
 
 impl Aggregator {
+    /// An aggregator with no open interval.
     #[must_use]
     pub fn new() -> Aggregator {
         Aggregator::default()

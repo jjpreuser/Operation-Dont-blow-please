@@ -60,7 +60,9 @@ pub const CRASH_WITHIN_MS: i64 = 2 * 60 * 1000;
 /// The byte link to the MCU, as seen by the tasks.
 #[derive(Debug)]
 pub struct Link {
+    /// Bytes read from the MCU.
     pub from_mcu: tmpsc::Receiver<Vec<u8>>,
+    /// Bytes to write to the MCU.
     pub to_mcu: tmpsc::Sender<Vec<u8>>,
 }
 
@@ -68,7 +70,9 @@ pub struct Link {
 /// hold.
 #[derive(Debug)]
 pub struct LinkEnd {
+    /// Bytes read from the MCU.
     pub from_mcu: tmpsc::Sender<Vec<u8>>,
+    /// Bytes to write to the MCU.
     pub to_mcu: tmpsc::Receiver<Vec<u8>>,
 }
 

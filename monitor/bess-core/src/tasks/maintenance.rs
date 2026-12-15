@@ -186,6 +186,7 @@ impl MaintenanceTask {
 pub struct MaintenanceIo {
     /// "A snapshot is complete" from `event_detector`; closed when it stops.
     pub snapshot_done: mpsc::Receiver<()>,
+    /// To `db_writer`.
     pub db: std::sync::mpsc::Sender<DbCommand>,
     /// Where the backups go; `None` makes none.
     pub backup: Option<BackupSettings>,

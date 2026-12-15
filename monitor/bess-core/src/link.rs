@@ -87,23 +87,35 @@ impl fmt::Display for LinkState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkEvent {
     /// SYSTEM `STATE_CHANGE`, `detail` = `from -> to` (DD-80).
-    StateChange { from: LinkState, to: LinkState },
+    StateChange {
+        /// The state before.
+        from: LinkState,
+        /// The state after.
+        to: LinkState,
+    },
     /// SYSTEM `STATE_CHANGE` with a count: the change `from -> to` happened
     /// `count` more times within [`FLAP_WINDOW`] after it was last logged
     /// (DD-80).
     Repeated {
+        /// The state before.
         from: LinkState,
+        /// The state after.
         to: LinkState,
+        /// How many more times.
         count: u32,
     },
     /// `MCU_RESTART`: the `boot_counter` changed.
     McuRestart {
+        /// The identity before the restart.
         previous: Identity,
+        /// The identity after it.
         current: Identity,
     },
     /// `CONFIG_CHANGE`: same boot, new `config_revision`.
     ConfigChange {
+        /// The identity before the change.
         previous: Identity,
+        /// The identity after it.
         current: Identity,
     },
     /// `CONFIG_ACCEPTED`: this CONFIG is now installed; store it with its raw
@@ -112,7 +124,9 @@ pub enum LinkEvent {
     /// `CONFIG_REJECTED`, once per CONFIG identity; store it in `mcu_config`
     /// as rejected (DD-43).
     ConfigRejected {
+        /// The CONFIG as received.
         config: Box<Config>,
+        /// Why it was rejected.
         rejection: Rejection,
     },
     /// Expo 3 (DD-109): the MCU sent no acceptable CONFIG in time, so the
@@ -124,7 +138,9 @@ pub enum LinkEvent {
     /// version than the one accepted before it (in this run, or the one
     /// given to [`LinkSupervisor::with_last_firmware`]).
     FirmwareChange {
+        /// The version accepted before.
         previous: FirmwareVersion,
+        /// The version now.
         current: FirmwareVersion,
     },
 }
@@ -207,6 +223,7 @@ impl FlapFilter {
 /// (docs/design/architecture.md §2 "mcu config"; DD-24, DD-70).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkView {
+    /// ONLINE, OFFLINE or waiting for a CONFIG.
     pub state: LinkState,
     /// The installed CONFIG, the only source of limits, capacity and fan
     /// tables (DD-24).
@@ -337,6 +354,7 @@ impl LinkSupervisor {
         self
     }
 
+    /// The link state now.
     #[must_use]
     pub fn state(&self) -> LinkState {
         self.state

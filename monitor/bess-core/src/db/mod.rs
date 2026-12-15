@@ -58,16 +58,21 @@ fn placeholders(n: usize) -> String {
 /// What can go wrong with the database.
 #[derive(Debug)]
 pub enum StoreError {
+    /// An `SQLite` error.
     Sqlite(rusqlite::Error),
     /// The file was written by a newer app (a downgrade): it is left alone
     /// rather than written with an older layout.
     SchemaTooNew {
+        /// The schema version in the file.
         found: u32,
+        /// The newest version this build knows.
         supported: u32,
     },
     /// A read-only connection found a schema this build does not know.
     SchemaMismatch {
+        /// The schema version in the file.
         found: u32,
+        /// The version this build uses.
         expected: u32,
     },
     /// A date at the very edge of the supported range.
@@ -132,6 +137,7 @@ impl From<jiff::Error> for StoreError {
     }
 }
 
+/// A database result.
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 /// `core_state` keys (D2).
@@ -139,11 +145,17 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 pub enum CoreKey {
     /// Written every 60 s, for `LOG_GAP` (DD-30).
     LastAliveTs,
+    /// The MCU `boot_counter` of the last installed CONFIG.
     LastBootCounter,
+    /// The `config_revision` of the last installed CONFIG.
     LastConfigRevision,
+    /// The last `FAULT_RESET` request id, never reused (DD-38).
     LastResetRequestId,
+    /// Running total of communication errors (S5.9).
     CommErrorTotal,
+    /// Running total of lost frames (DD-66).
     FramesLostTotal,
+    /// The state-of-health rest point (D11).
     SohRestPoint,
     /// The last successful backup (DD-48).
     LastBackupTs,
@@ -154,6 +166,7 @@ pub enum CoreKey {
 }
 
 impl CoreKey {
+    /// The key as stored.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {

@@ -91,9 +91,11 @@ impl AggregatorTask {
 /// The channels of the `aggregator` task.
 #[derive(Debug)]
 pub struct AggregatorIo {
+    /// The 1 s samples.
     pub samples: broadcast::Receiver<Sampled>,
     /// For the capacity of the installed CONFIG.
     pub link: watch::Receiver<LinkView>,
+    /// To `db_writer`.
     pub db: std::sync::mpsc::Sender<DbCommand>,
 }
 

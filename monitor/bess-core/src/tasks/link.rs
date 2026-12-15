@@ -35,6 +35,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 pub struct LinkStep {
     /// For `uart_tx`, in order.
     pub to_mcu: Vec<Message>,
+    /// For `db_writer`, in order.
     pub db: Vec<DbCommand>,
     /// The 1 s sample of this frame, if any.
     pub sample: Option<Sampled>,
@@ -66,16 +67,19 @@ impl LinkTask {
         self
     }
 
+    /// The link supervisor inside.
     #[must_use]
     pub fn supervisor(&self) -> &LinkSupervisor {
         &self.sup
     }
 
+    /// The link as the other tasks see it.
     #[must_use]
     pub fn view(&self) -> LinkView {
         self.sup.view()
     }
 
+    /// When the link timeout runs out next.
     #[must_use]
     pub fn next_deadline(&self) -> Instant {
         self.sup.next_deadline()
@@ -256,14 +260,21 @@ impl LinkTask {
 pub struct LinkIo {
     /// Frames from `uart_rx`; closed when `uart_rx` stops.
     pub from_rx: mpsc::Receiver<RxFrame>,
+    /// Messages for `uart_tx`.
     pub to_tx: mpsc::Sender<Message>,
+    /// The link view for the other tasks.
     pub view: watch::Sender<LinkView>,
+    /// Every MCU frame, for the other tasks.
     pub frames: broadcast::Sender<McuFrame>,
+    /// The 1 s samples.
     pub samples: broadcast::Sender<Sampled>,
+    /// The ring buffer it fills.
     pub ring: SharedRing,
+    /// The fan duty from `fan_controller`.
     pub fan: watch::Receiver<Option<FanDemand>>,
     /// The measured fan speeds from `fan_controller`.
     pub rpm: watch::Receiver<FanStatus>,
+    /// To `db_writer`.
     pub db: std::sync::mpsc::Sender<DbCommand>,
 }
 

@@ -18,6 +18,7 @@ const NTC4_PRESENT: u8 = 1 << 3;
 /// The telemetry signals of one sample (D2), named as their DB columns.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Sample {
+    /// Pack voltage, V.
     pub pack_v: Option<f64>,
     /// Positive = charging (DD-72).
     pub current_a: Option<f64>,

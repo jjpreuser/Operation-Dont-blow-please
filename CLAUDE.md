@@ -26,7 +26,7 @@ The Expo 3 build is `development` since 2026-12-15 (DD-112, Jelle): the `expo/` 
 Any software written in this repo must come with these two test levels (`docs/testing/test-levels.md`, S1.9, S1.12). A change is not finished until both pass.
 
 - **L1 unit tests:** new or changed logic gets unit tests in the same change, run on a PC without hardware (S1.5). Rust uses `cargo test`, C firmware uses Unity/Ceedling. Every error code needs trigger and recovery tests, and the fan curve needs tests.
-- **L0 static checks in CI:** run automatically on every push, zero warnings. Rust: `cargo fmt --check`, `cargo clippy` with `clippy::all` and `clippy::pedantic` as errors (set in `monitor/Cargo.toml`; a justified exception is a local `#[expect(lint, reason = "...")]`), `cargo doc` with `-D warnings`, `--locked` builds and `cargo deny check`. C firmware: `-Wall -Wextra`, clang-format and cppcheck. L1 tests also run in CI. If the CI for a part of the repo does not exist yet, set it up with the first code in that part.
+- **L0 static checks in CI:** run automatically on every push, zero warnings. Rust: `cargo fmt --check`, `cargo clippy` with `clippy::all` and `clippy::pedantic` as errors and rustc `missing_docs` (every public item has a doc comment, S1.14) (set in `monitor/Cargo.toml`; a justified exception is a local `#[expect(lint, reason = "...")]`), `cargo doc` with `-D warnings`, `--locked` builds and `cargo deny check`. C firmware: `-Wall -Wextra`, clang-format and cppcheck. L1 tests also run in CI. If the CI for a part of the repo does not exist yet, set it up with the first code in that part.
 
 ## Miro board (requirements backlog)
 

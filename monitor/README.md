@@ -51,7 +51,8 @@ cargo test --workspace --locked
 cargo deny --locked check   # cargo install cargo-deny
 ```
 
-The lint levels (`clippy::all` and `clippy::pedantic` as errors) are set in
+The lint levels (`clippy::all` and `clippy::pedantic` as errors, and
+`missing_docs`: every public item has a doc comment, S1.14) are set in
 [`Cargo.toml`](Cargo.toml); a justified exception is a local
 `#[expect(lint, reason = "...")]`. [`deny.toml`](deny.toml) holds the allowed
 licences of dependencies (DD-19): adding one is a design decision, recorded

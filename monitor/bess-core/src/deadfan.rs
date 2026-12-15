@@ -128,6 +128,7 @@ pub struct StopCheck {
 }
 
 impl StopCheck {
+    /// A check with every fan turning.
     #[must_use]
     pub fn new() -> StopCheck {
         StopCheck::default()

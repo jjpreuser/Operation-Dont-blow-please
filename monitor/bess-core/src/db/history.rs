@@ -66,9 +66,13 @@ fn snapshot_sql() -> &'static str {
 /// Row counts of the tables graphs and exports read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StoredCounts {
+    /// Rows in `agg_10min`.
     pub ten_min: u64,
+    /// Rows in `agg_daily`.
     pub daily: u64,
+    /// Rows in `snapshot`.
     pub snapshots: u64,
+    /// Rows in `event`.
     pub events: u64,
 }
 

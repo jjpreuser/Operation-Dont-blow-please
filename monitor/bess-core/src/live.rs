@@ -39,8 +39,11 @@ pub enum Values {
 /// What the screen shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveState {
+    /// The link state.
     pub link: LinkState,
+    /// The state in the status strip and its notice.
     pub shown: Shown,
+    /// The measured values, live, greyed or hidden.
     pub values: Values,
     /// Active faults in display order; from the last frame while OFFLINE.
     pub faults: Vec<FaultInfo>,
@@ -48,6 +51,7 @@ pub struct LiveState {
     pub faults_stale: bool,
     /// Red banner: a Critical fault is active (S8.10); stays while OFFLINE.
     pub critical_banner: bool,
+    /// The fan duty and the rule that set it; `None` before the first evaluation.
     pub fan: Option<FanDemand>,
     /// Measured speed per fan, rpm (Expo 3: each fan on its EMC2101 tach,
     /// DD-109); `None` when not read.
@@ -71,6 +75,7 @@ pub struct LiveTracker {
 }
 
 impl LiveTracker {
+    /// A tracker that has seen no frame.
     #[must_use]
     pub fn new() -> LiveTracker {
         LiveTracker::default()

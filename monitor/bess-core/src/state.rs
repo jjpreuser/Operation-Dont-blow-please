@@ -14,12 +14,19 @@ use std::fmt;
 /// (shown and logged as unknown, DD-68).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ShownState {
+    /// IDLE (MCU state 0).
     Idle,
+    /// CHARGING (MCU state 1).
     Charging,
+    /// DISCHARGING (MCU state 2).
     Discharging,
+    /// FAULT (MCU state 3).
     Fault,
+    /// E-STOP (MCU state 4).
     EStop,
+    /// The link is down (S8.12); the Pi's own state.
     Offline,
+    /// A state byte outside 0–4.
     Unknown(u8),
 }
 
@@ -40,6 +47,7 @@ impl fmt::Display for ShownState {
 /// The shown state and the notice that goes with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shown {
+    /// The state.
     pub state: ShownState,
     /// "Waiting for BMS configuration" (`WAIT_CONFIG`).
     pub waiting_for_config: bool,

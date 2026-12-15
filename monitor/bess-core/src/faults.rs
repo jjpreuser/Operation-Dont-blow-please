@@ -39,10 +39,13 @@ impl fmt::Display for Severity {
 /// One Table A row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FaultInfo {
+    /// The code.
     pub code: FaultCode,
+    /// Short name, as on the screen.
     pub name: &'static str,
     /// `None` for a code Table A does not define.
     pub severity: Option<Severity>,
+    /// What the fault means.
     pub description: &'static str,
 }
 

@@ -31,12 +31,16 @@ const NO_REFERENCE: [&str; 2] = ["00000000", "7F7F0101"];
 /// The three states of lifecycle.md §4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClockState {
+    /// chrony is synchronised to an NTP server.
     NtpSynced,
+    /// No NTP, but the RTC holds a plausible time.
     RtcValid,
+    /// Neither: the time cannot be trusted (DD-11).
     Invalid,
 }
 
 impl ClockState {
+    /// Whether timestamps may be written.
     #[must_use]
     pub fn is_valid(self) -> bool {
         self != ClockState::Invalid
@@ -136,7 +140,9 @@ pub fn state(reading: &ClockReading, system: Timestamp) -> ClockState {
 /// What `clock_manager` publishes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClockStatus {
+    /// The state from this look.
     pub state: ClockState,
+    /// What the sources said.
     pub reading: ClockReading,
     /// When the clock last went from not valid to valid (system time then).
     pub valid_since: Option<Timestamp>,
@@ -162,6 +168,7 @@ pub struct ClockManager {
 }
 
 impl ClockManager {
+    /// A manager that has not looked yet: clock invalid.
     #[must_use]
     pub fn new() -> ClockManager {
         ClockManager::default()
@@ -184,6 +191,7 @@ impl ClockManager {
         &self.status
     }
 
+    /// The status from the last look.
     #[must_use]
     pub fn status(&self) -> &ClockStatus {
         &self.status

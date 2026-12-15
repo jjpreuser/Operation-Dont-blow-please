@@ -86,12 +86,16 @@ pub enum FrameKind {
     /// A TELEMETRY. `signals` only while ONLINE (S2.4): the frame is then
     /// also a 1 s sample, in the ring buffer and on the sample stream.
     Telemetry {
+        /// The decoded payload.
         telemetry: Telemetry,
+        /// The signal values, while ONLINE.
         signals: Option<Signals>,
     },
     /// A `FAULT_UPDATE`; `signals` only while ONLINE.
     FaultUpdate {
+        /// The decoded payload.
         telemetry: Telemetry,
+        /// The signal values, while ONLINE.
         signals: Option<Signals>,
     },
     /// Any other valid MCU frame (CONFIG, `RESET_ACK`, one the Pi cannot
@@ -110,6 +114,7 @@ pub struct McuFrame {
     pub sequence: u8,
     /// The link after `link_supervisor` handled this frame.
     pub link: LinkView,
+    /// TELEMETRY, `FAULT_UPDATE` or another frame.
     pub kind: FrameKind,
 }
 
@@ -158,6 +163,7 @@ impl McuFrame {
 /// One 1 s sample on the sample stream (D1 `broadcast<Sample>`, 1 Hz).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sampled {
+    /// The sample as it went into the ring buffer.
     pub entry: RingEntry,
     /// CONFIG `telemetry_ms`: how long this sample counts for (DD-46).
     pub period: Duration,
@@ -172,6 +178,7 @@ pub struct Sampled {
 pub struct SharedRing(Arc<Mutex<RingBuffer>>);
 
 impl SharedRing {
+    /// An empty ring buffer.
     #[must_use]
     pub fn new() -> SharedRing {
         SharedRing::default()
