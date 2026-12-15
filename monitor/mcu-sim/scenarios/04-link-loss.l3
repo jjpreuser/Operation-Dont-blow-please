@@ -1,0 +1,29 @@
+# The link supervisor on the real core (D5 §2, DD-27, DD-66, DD-80).
+scenario Link loss: OFFLINE 3 s after the last frame, back ONLINE without a new CONFIG, the gap not counted as lost frames
+covers S8.12 S5.8 S9.10
+
+core start
+mcu boot
+telemetry on
+expect heartbeat accepted within 5s
+
+# Frames stop (a cable fault: the MCU keeps numbering its frames).
+link cut
+expect event STATE_CHANGE detail "ONLINE -> OFFLINE" within 5s
+link restore
+expect event STATE_CHANGE detail "OFFLINE -> ONLINE" within 3s
+expect heartbeat accepted               # same identity: the CONFIG is kept
+expect event CONFIG_ACCEPTED count 1
+expect no event FRAMES_LOST             # a gap across an outage is not a UART loss (DD-66)
+
+# A loose connector: the same change within 10 s is counted and logged
+# once with the count, not every time.
+link cut
+wait 4s
+link restore
+wait 2s
+link cut
+wait 4s
+link restore
+expect event STATE_CHANGE detail "repeated" within 15s
+expect heartbeat accepted

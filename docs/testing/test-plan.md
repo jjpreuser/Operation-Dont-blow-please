@@ -206,7 +206,22 @@ Status 2026-12-15: the tests written so far, all in `monitor/` and run by CI ([m
 
 For the first checks with the real MCU (S5.8, S5.9 at L4), `uart-probe` (`bess-core/src/probe.rs`, L1-tested there) listens on the UART and reports decoded frames, parser rejections, sequence jumps, silences and TELEMETRY intervals outside 1 s ± 10 %; the steps are in [pi-bringup.md](pi-bringup.md).
 
-`bess-core/tests/runtime.rs` and the `bess-display` preview tests (`src/pipeline.rs`) run the whole core in `cargo test` against a simulated MCU (`protocol::sim`) over an in-process link. It counts as L1 here: the L3 run on a virtual serial port with scripted scenarios is still to do for every requirement below.
+`bess-core/tests/runtime.rs` and the `bess-display` preview tests (`src/pipeline.rs`) run the whole core in `cargo test` against a simulated MCU (`protocol::sim`) over an in-process link. It counts as L1 here.
+
+L3 is `monitor/mcu-sim` ([README](../../monitor/mcu-sim/README.md)). It runs the real `bess-core` binary on a virtual serial port (a pty) against a scripted MCU. Each scenario in `mcu-sim/scenarios/` gets its own core and database, and checks what the core sends back (HEARTBEAT, CONFIG_REQUEST, CONFIG_ACK) and what it stores. The `l3` CI job runs every scenario on each push. Its first scenarios, added 2026-12-15, are listed below. The table after them still shows L1 as the level done until their first CI run passes.
+
+| Scenario | Requirements | What it checks |
+|---|---|---|
+| `01-config-handshake.l3` | S2.4, S9.10 | No CONFIG accepted before a valid one. An invalid new revision is rejected every time but logged once. Faults are logged while waiting. An MCU reset goes back to WAIT_CONFIG. |
+| `02-faults.l3` | S10.5, S8.10, S9.9, S9.10 | A warning, a protection fault and a critical fault are each stored within 1 s with severity and state change. Snapshots for faults, not warnings. All three clear. |
+| `03-table-a.l3` | S8.5, S1.12, S9.9 | E01–E19 stored with their Table A severity; an unknown bit (E24) as PROTECTION. |
+| `04-link-loss.l3` | S8.12, S5.8, S9.10 | OFFLINE 3 s after the last frame. Back ONLINE without a new CONFIG. The gap across the outage not counted as lost frames. A loose connector logged once with a count. |
+| `05-snapshot.l3` | S10.6, S10.2 | 60 s before and after a fault, extended by a second fault inside the window. |
+| `06-restart.l3` | S10.17, S9.10, S10.1 | Clean stop and crash told apart in `LOG_GAP`. `integrity_check` passes after both. A fault cleared while the core was down is closed at start-up. |
+| `07-power-loss.l3` | S10.17 | More than 2 min since the last sign of life is logged as `power loss`. |
+| `08-bad-frames.l3` | S5.9, S5.8, S9.11 | Line noise and CRC errors keep the link up and count the lost frames. |
+
+Not at L3 yet: what the screen and dashboard show (the test plan checks that through `api_server`, which does not exist yet), runs of days with an advanced clock (S10.4, S10.7, S10.14), and the power-cut test (S10.1, on the Pi).
 
 | Req | Level done | Tests | What they cover | Still to do |
 |---|---|---|---|---|

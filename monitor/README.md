@@ -17,6 +17,7 @@ in [`docs/testing/test-plan.md`](../docs/testing/test-plan.md).
 | [`protocol`](protocol/) | The MCU ↔ Pi UART protocol, draft V3 (version `0x03`): frames, CRC-16, typed messages, CONFIG decoding and checks. No I/O, no dependencies. `reference` holds the UART draft's example frames; the `sim` feature adds `SimMcu`, a simulated MCU end of the link. |
 | [`bess-core`](bess-core/) | The core service: link supervisor, fan duty, live state, event detector, the SQLite log, one tokio task per box of the architecture, and the `bess-core` binary. |
 | [`bess-display`](bess-display/) | The egui touchscreen app with the six D14 pages (Overview, Cells, Graphs, Faults, System, Admin; `docs/design/screen-layout.md`). For now a preview: it runs the real core against a demo MCU, with demo controls beside the screen. |
+| [`mcu-sim`](mcu-sim/) | The L3 test harness. It runs the real `bess-core` binary on a virtual serial port against a scripted MCU that replays the scenarios in `mcu-sim/scenarios/`, and checks what the core sends back and stores. Linux only; see its [README](mcu-sim/README.md). |
 
 ## Build and test
 
@@ -31,6 +32,13 @@ cargo test --workspace
 
 The tests need no hardware (S1.5): the end-to-end tests run every core task
 against `SimMcu` on tokio's paused clock.
+
+L3, the real `bess-core` against the simulated MCU on a virtual serial port,
+runs on Linux (CI, WSL, the Pi). It takes about three minutes in real time:
+
+```sh
+./mcu-sim/run-l3.sh   # every scenario; results in target/l3/<scenario>/
+```
 
 Before pushing, run what CI runs ([`monitor-ci.yml`](../.github/workflows/monitor-ci.yml));
 every step must pass with zero warnings:

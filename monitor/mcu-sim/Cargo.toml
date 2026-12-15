@@ -1,0 +1,19 @@
+[package]
+name = "mcu-sim"
+description = "L3 test harness: the real bess-core on a virtual serial port against a scripted MCU (docs/testing/test-levels.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bess-core = { path = "../bess-core" }
+jiff = "1.0.2"
+protocol = { path = "../protocol", features = ["sim"] }
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The pty pair that stands in for the MCU UART, and SIGTERM for the core.
+rustix = { version = "1.1.6", features = ["fs", "process", "pty", "std", "termios"] }

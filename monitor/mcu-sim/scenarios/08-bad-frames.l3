@@ -1,0 +1,23 @@
+# Line noise and broken frames on the real port (S5.9, DD-66): the parser
+# skips them, the link stays up, the lost numbers are counted.
+scenario Bad frames: noise and CRC errors do not take the link down
+covers S5.9 S5.8 S9.11
+
+core start
+mcu boot
+telemetry on
+expect heartbeat accepted within 5s
+
+send garbage 200
+wait 1s
+send bad-crc
+wait 1s
+send garbage 37
+send bad-crc
+wait 2s
+expect heartbeat accepted
+expect no event STATE_CHANGE detail "ONLINE -> OFFLINE"
+expect event FRAMES_LOST within 3s      # each broken frame used a number
+
+core stop
+expect log "crc_errors"                 # the parser counters in the stop summary

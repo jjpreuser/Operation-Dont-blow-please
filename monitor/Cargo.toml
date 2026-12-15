@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["protocol", "bess-core", "bess-display"]
+members = ["protocol", "bess-core", "bess-display", "mcu-sim"]
 
 [workspace.package]
 version = "0.1.0"

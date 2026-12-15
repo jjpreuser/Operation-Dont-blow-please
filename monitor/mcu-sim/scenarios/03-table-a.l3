@@ -1,0 +1,75 @@
+# Every code of the error code table, raised and cleared one by one, is
+# stored with its Table A severity; an unknown bit is stored as PROTECTION
+# (fault-handling.md §1, DD-68). The screen shows the same list (S8.5).
+scenario Table A: every code stored with its severity
+covers S8.5 S1.12 S9.9
+
+core start
+mcu boot
+telemetry on
+expect heartbeat accepted within 5s
+
+fault on E01
+expect event E01 open severity PROTECTION within 1s
+fault off E01
+fault on E02
+expect event E02 open severity PROTECTION within 1s
+fault off E02
+fault on E03
+expect event E03 open severity LATCHED within 1s
+fault off E03
+fault on E04
+expect event E04 open severity LATCHED within 1s
+fault off E04
+fault on E05
+expect event E05 open severity PROTECTION within 1s
+fault off E05
+fault on E06
+expect event E06 open severity PROTECTION within 1s
+fault off E06
+fault on E07
+expect event E07 open severity CRITICAL within 1s
+fault off E07
+fault on E08
+expect event E08 open severity CRITICAL within 1s
+fault off E08
+fault on E09
+expect event E09 open severity CRITICAL within 1s
+fault off E09
+fault on E10
+expect event E10 open severity CRITICAL within 1s
+fault off E10
+fault on E11
+expect event E11 open severity WARNING within 1s
+fault off E11
+fault on E12
+expect event E12 open severity WARNING within 1s
+fault off E12
+fault on E13
+expect event E13 open severity WARNING within 1s
+fault off E13
+fault on E14
+expect event E14 open severity WARNING within 1s
+fault off E14
+fault on E15
+expect event E15 open severity CRITICAL within 1s
+fault off E15
+fault on E16
+expect event E16 open severity CRITICAL within 1s
+fault off E16
+fault on E17
+expect event E17 open severity WARNING within 1s
+fault off E17
+fault on E18
+expect event E18 open severity PROTECTION within 1s
+fault off E18
+fault on E19
+expect event E19 open severity PROTECTION within 1s
+fault off E19
+fault on E24                            # not in Table A
+expect event E24 open severity PROTECTION within 1s
+fault off E24
+
+expect event E01 cleared within 1s
+expect event E19 cleared within 1s
+expect event E24 cleared within 1s

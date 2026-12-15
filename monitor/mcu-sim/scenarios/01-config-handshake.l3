@@ -1,0 +1,49 @@
+# The CONFIG handshake on the real core (D5 §2, UART draft V3 §8).
+scenario CONFIG handshake: nothing accepted before a valid CONFIG, a new identity goes back to WAIT_CONFIG
+covers S2.4 S9.10
+
+core start
+expect event STARTUP count 1
+expect heartbeat waiting within 5s      # identity zero: no CONFIG yet
+expect no event CONFIG_ACCEPTED
+
+# The MCU boots. Its own CONFIG arrives while the link is OFFLINE and is not
+# answered; the first TELEMETRY moves the link to WAIT_CONFIG and the Pi asks.
+mcu boot
+telemetry on
+expect heard config-request
+expect heard config-ack accepted
+expect heartbeat accepted
+expect event CONFIG_ACCEPTED count 1
+expect event STATE_CHANGE detail "WAIT_CONFIG -> ONLINE"
+
+# A new revision with invalid content (five series groups): the installed
+# CONFIG is dropped, the new one rejected every time but logged once.
+mcu config invalid
+mcu revision
+expect event CONFIG_CHANGE
+expect heard config-ack rejected
+expect heartbeat waiting
+expect event CONFIG_REJECTED count 1
+wait 3s                                 # three more requests and rejections
+expect event CONFIG_REJECTED count 1
+expect event CONFIG_ACCEPTED count 1
+
+# Faults still show and are logged while waiting (DD-69).
+fault on E13
+expect event E13 open within 2s
+fault off E13
+expect event E13 cleared within 2s
+
+# The MCU fixes its CONFIG: accepted on the next request.
+mcu config valid
+expect heard config-ack accepted
+expect heartbeat accepted
+expect event CONFIG_ACCEPTED count 2
+
+# An MCU reset: new boot_counter, so WAIT_CONFIG and a fresh CONFIG.
+mcu restart
+expect event MCU_RESTART count 1
+expect heard config-ack accepted
+expect heartbeat accepted
+expect event CONFIG_ACCEPTED count 3

@@ -46,6 +46,13 @@ impl SimMcu {
         &self.config
     }
 
+    /// The CONFIG it sends from now on, to change: a new
+    /// `config_revision`, or content the Pi must reject. TELEMETRY carries
+    /// the changed identity at once.
+    pub fn config_mut(&mut self) -> &mut Config {
+        &mut self.config
+    }
+
     #[must_use]
     pub fn identity(&self) -> Identity {
         self.config.identity()

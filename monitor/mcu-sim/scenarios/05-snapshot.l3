@@ -1,0 +1,25 @@
+# Fault snapshots on the real core: 60 s of 1 s data before the raise from
+# the ring buffer, 60 s after, extended by an overlapping fault (D3 §4, DD-07).
+scenario Snapshot: 60 s before and after a fault, extended by a second one
+covers S10.6 S10.2
+
+core start
+mcu boot
+set state discharging
+set current -5
+telemetry on
+expect heartbeat accepted within 5s
+
+fault on E13                            # a warning: no snapshot (DD-21)
+expect event E13 open within 1s
+fault off E13
+
+wait 65s                                # the ring buffer now holds the 60 s before
+fault on E05
+expect event E05 open snapshot within 2s
+wait 30s
+fault on E07                            # inside the first snapshot's window
+expect event E07 open snapshot within 2s
+expect snapshot E07 before 55s after 55s within 85s
+expect snapshot E05 before 55s after 55s
+expect no event E13 snapshot
