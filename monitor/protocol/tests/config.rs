@@ -485,7 +485,9 @@ fn reserved_bits_and_bytes_must_be_zero() {
 }
 
 #[test]
-fn build_must_be_lfp_4s3p_with_ntc1_to_3() {
+fn build_must_be_lfp_4s3p_with_ntc1() {
+    // Expo 3 build (DD-109): only NTC1 is required, so the NUCLEO CONFIG
+    // with ntc_present_mask 0x01 is accepted.
     run(vec![
         case(
             "chemistry 0",
@@ -523,15 +525,17 @@ fn build_must_be_lfp_4s3p_with_ntc1_to_3() {
             vec![Violation::MissingNtc(6)],
         ),
         case(
-            "no NTC2",
-            |c| c.ntc_present_mask = 0b0101,
-            vec![Violation::MissingNtc(5)],
+            "nothing fitted",
+            |c| c.ntc_present_mask = 0,
+            vec![Violation::MissingNtc(0)],
         ),
         case(
-            "no NTC3",
-            |c| c.ntc_present_mask = 0b0011,
-            vec![Violation::MissingNtc(3)],
+            "only NTC1 (Expo 3)",
+            |c| c.ntc_present_mask = 0b0001,
+            vec![],
         ),
+        case("no NTC2", |c| c.ntc_present_mask = 0b0101, vec![]),
+        case("no NTC3", |c| c.ntc_present_mask = 0b0011, vec![]),
         case("NTC4 fitted too", |c| c.ntc_present_mask = 0b1111, vec![]),
     ]);
 }

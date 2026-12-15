@@ -118,6 +118,7 @@ const GROUPS: [Group; 6] = [
         soh: false,
     },
     Group {
+        // Expo 3 (DD-109): each fan's speed from its EMC2101 tach.
         label: "Fans",
         lines: &[
             line(12, "Duty", "%", 0, 0, false),

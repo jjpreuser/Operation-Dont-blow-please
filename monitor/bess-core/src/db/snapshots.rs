@@ -109,12 +109,15 @@ impl Store {
                 insert_event_on(&tx, &event)?;
             }
             Write::Clear { code, ts, detail } => {
+                // E12 is the Pi's own (DD-39), merged into the detector's
+                // frames; every other code is the MCU's.
                 tx.execute(
                     "UPDATE event SET cleared_ts = ?2,
                          detail = CASE WHEN ?3 IS NULL THEN detail
                                        WHEN detail IS NULL THEN ?3
                                        ELSE detail || '; ' || ?3 END
-                     WHERE code = ?1 AND kind IN ('FAULT', 'WARNING') AND source = 'MCU'
+                     WHERE code = ?1 AND kind IN ('FAULT', 'WARNING')
+                       AND source = CASE WHEN ?1 = 12 THEN 'PI' ELSE 'MCU' END
                        AND cleared_ts IS NULL",
                     (code, utc_text(*ts), detail.as_deref()),
                 )?;

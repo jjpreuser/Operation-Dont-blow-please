@@ -10,9 +10,11 @@ mod common;
 use bess_core::backup::BackupSettings;
 use bess_core::db::{CoreKey, Store, SystemType};
 use bess_core::detector::{DETAIL_CLEARED_WHILE_DOWN, Write};
+use bess_core::emc2101::{self, Written};
 use bess_core::link::{LinkState, LinkView};
 use bess_core::live::{LiveState, Values};
 use bess_core::runtime::{self, Core, Summary, link_pair, startup_events};
+use bess_core::tasks::fan::FanOutput;
 use bess_core::tasks::hub::Clock;
 use bess_core::wallclock::add_ms;
 use bess_core::writer::{self, DEFAULT_SOFT_LIMIT_BYTES, DbCommand, WriterSettings};
@@ -35,6 +37,8 @@ struct Mcu {
     sim: SimMcu,
     state: McuState,
     faults: FaultBits,
+    /// NTC1, 0.1 °C.
+    cell_deci_c: i16,
 }
 
 impl Mcu {
@@ -43,6 +47,7 @@ impl Mcu {
             sim: SimMcu::new(reference::config()),
             state: McuState::Charging,
             faults: FaultBits(0),
+            cell_deci_c: 250,
         }
     }
 
@@ -53,7 +58,7 @@ impl Mcu {
         t.cell_mv = [3300; 4];
         t.pack_mv = 13_200;
         t.pack_current_10ma = -200; // 2 A charging
-        t.temperature_deci_c = [250, 260, 240, 0];
+        t.temperature_deci_c = [self.cell_deci_c, 260, 240, 0];
         t.soc_centi_pct = 5000;
         t.validity = Validity(Validity::DEFINED & !(1 << 9)); // no NTC4
         self.sim.telemetry(t)
@@ -94,12 +99,13 @@ impl Bench {
     /// Starts the core with the wall clock at `utc0` now; `clock: false`
     /// keeps it invalid.
     fn start(utc0: &str, clock: bool) -> Bench {
-        Bench::start_with(utc0, clock, false)
+        Bench::start_with(utc0, clock, false, Vec::new())
     }
 
     /// As [`Bench::start`]; `backups` turns on the daily backup into
-    /// `backup/` beside the database (no USB stick).
-    fn start_with(utc0: &str, clock: bool, backups: bool) -> Bench {
+    /// `backup/` beside the database (no USB stick); `fans` are the fan
+    /// outputs `fan_controller` drives, fan 1 first.
+    fn start_with(utc0: &str, clock: bool, backups: bool, fans: Vec<Box<dyn FanOutput>>) -> Bench {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bess.db");
         let mut store = Store::open(&path).unwrap();
@@ -151,6 +157,9 @@ impl Bench {
                 usb: None,
             };
             core = core.with_backups(settings, None);
+        }
+        for fan in fans {
+            core = core.with_fan_output(fan);
         }
         let (live, link_rx) = (core.live(), core.link());
         let (parser, frames_lost) = (core.parser_stats(), core.frames_lost());
@@ -666,7 +675,7 @@ fn the_port_threads_move_the_bytes() {
 
 #[tokio::test(start_paused = true)]
 async fn the_first_backup_comes_5_min_after_start_and_is_recorded() {
-    let b = Bench::start_with("2026-11-24T10:00:00Z", true, true);
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, true, Vec::new());
     let dir = b.dir.path().join("backup");
     let recorded = |b: &Bench| {
         b.commands.lock().unwrap().iter().any(|c| {
@@ -707,4 +716,199 @@ async fn the_first_backup_comes_5_min_after_start_and_is_recorded() {
     assert_eq!(status.target, Some(format!("SD card {}", dir.display())));
     assert!(!status.failing());
     assert!(d.details(SystemType::BackupFailed).is_empty());
+}
+
+/// A fan controller chip that takes every duty and reads `rpm` from its
+/// tach (`None` = the read fails); `dead` fails every write.
+#[derive(Debug, Clone, Default)]
+struct Chip {
+    duties: Arc<Mutex<Vec<u8>>>,
+    rpm: Arc<Mutex<Option<u16>>>,
+    dead: Arc<Mutex<bool>>,
+}
+
+impl Chip {
+    fn with_rpm(rpm: u16) -> Chip {
+        let chip = Chip::default();
+        *chip.rpm.lock().unwrap() = Some(rpm);
+        chip
+    }
+
+    fn set_rpm(&self, rpm: Option<u16>) {
+        *self.rpm.lock().unwrap() = rpm;
+    }
+}
+
+impl FanOutput for Chip {
+    fn write(&mut self, duty_pct: u8) -> Result<Written, emc2101::Error> {
+        if *self.dead.lock().unwrap() {
+            return Err(emc2101::Error::Bus(std::io::Error::other("no ACK")));
+        }
+        self.duties.lock().unwrap().push(duty_pct);
+        Ok(Written::Written)
+    }
+
+    fn read_rpm(&mut self) -> Result<u16, emc2101::Error> {
+        let rpm = *self.rpm.lock().unwrap();
+        rpm.ok_or_else(|| emc2101::Error::Bus(std::io::Error::other("no ACK")))
+    }
+}
+
+fn fans(chips: &[&Chip]) -> Vec<Box<dyn FanOutput>> {
+    chips
+        .iter()
+        .map(|c| Box::new((*c).clone()) as Box<dyn FanOutput>)
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn both_fan_speeds_reach_the_screen_and_the_store() {
+    let (fan1, fan2) = (Chip::with_rpm(1500), Chip::with_rpm(1480));
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, false, fans(&[&fan1, &fan2]));
+    b.run(0, 3).await;
+    // Both fans get the same duty (D4).
+    assert!(!fan1.duties.lock().unwrap().is_empty(), "duty written");
+    assert_eq!(*fan1.duties.lock().unwrap(), *fan2.duties.lock().unwrap());
+    assert_eq!(b.live.borrow().fan_rpm, [Some(1500), Some(1480)]);
+
+    // A failed read on fan 2: no speed for it, fan 1 still shown.
+    fan2.set_rpm(None);
+    b.run(4, 5).await;
+    assert_eq!(b.live.borrow().fan_rpm, [Some(1500), None]);
+
+    fan2.set_rpm(Some(1480));
+    b.run(6, 1205).await;
+    assert_eq!(b.live.borrow().fan_rpm, [Some(1500), Some(1480)]);
+    let d = b.finish().await;
+    let conn = rusqlite::Connection::open(&d.path).unwrap();
+    let (f1, f2): (f64, f64) = conn
+        .query_row(
+            "SELECT fan1_rpm_avg, fan2_rpm_avg FROM agg_10min
+             WHERE ts = '2026-11-24T10:10:00.000Z'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!((f1 - 1500.0).abs() < 1e-9 && (f2 - 1480.0).abs() < 1e-9);
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_fan_leaves_fan_2_empty() {
+    let fan1 = Chip::with_rpm(1500);
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, false, fans(&[&fan1]));
+    b.run(0, 3).await;
+    assert_eq!(b.live.borrow().fan_rpm, [Some(1500), None]);
+    b.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dead_fan_2_stops_the_heartbeat() {
+    let (fan1, fan2) = (Chip::with_rpm(1500), Chip::with_rpm(1480));
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, false, fans(&[&fan1, &fan2]));
+    b.run(0, 5).await;
+    let heartbeats = |b: &Bench| {
+        b.received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| matches!(m, Message::Heartbeat(_)))
+            .count()
+    };
+    let before = heartbeats(&b);
+    assert!(before > 0);
+    // Fan 2's controller stops answering: the duty no longer reaches every
+    // fan, so the HEARTBEAT stops (DD-51) while fan 1 is still driven,
+    // after the few seconds `uart_tx` allows since the last good run.
+    *fan2.dead.lock().unwrap() = true;
+    b.run(6, 15).await;
+    let during = heartbeats(&b);
+    assert!(
+        during - before <= 4,
+        "{} heartbeats with fan 2 dead",
+        during - before
+    );
+    assert_eq!(b.live.borrow().fan_rpm, [Some(1500), None]);
+    // Back: the HEARTBEAT resumes.
+    *fan2.dead.lock().unwrap() = false;
+    b.run(16, 25).await;
+    assert!(heartbeats(&b) - during >= 8);
+    b.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_fan_output_there_is_no_speed() {
+    let b = Bench::start("2026-11-24T10:00:00Z", true);
+    b.run(0, 3).await;
+    assert!(b.live.borrow().fan.is_some());
+    assert_eq!(b.live.borrow().fan_rpm, [None, None]);
+    b.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stopped_fan_runs_both_at_100_with_e12_until_it_turns_again() {
+    use bess_core::fan::Reason;
+    use protocol::config::Table;
+    let (fan1, fan2) = (Chip::with_rpm(1500), Chip::with_rpm(1480));
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, false, fans(&[&fan1, &fan2]));
+    // 35 °C: the battery curve runs the fans at about half speed.
+    b.mcu().cell_deci_c = 350;
+    b.run(0, 10).await;
+    let fan = |b: &Bench| b.live.borrow().fan.unwrap();
+    let curve = fan(&b);
+    assert_eq!(curve.reason, Reason::Curve(Table::Battery));
+    assert!(curve.duty_pct < 100);
+    assert!(b.live.borrow().faults.iter().all(|f| f.code.number() != 12));
+
+    // Fan 2 unplugged at 11 s: 0 rpm. Not yet after 4 s.
+    fan2.set_rpm(Some(0));
+    b.run(11, 14).await;
+    assert_eq!(fan(&b), curve);
+    // After 5 s: both fans at 100 %, E12 on the screen.
+    b.run(15, 18).await;
+    assert_eq!(fan(&b).duty_pct, 100);
+    assert_eq!(fan(&b).reason, Reason::FanStopped([false, true]));
+    assert_eq!(*fan2.duties.lock().unwrap().last().unwrap(), 100);
+    assert_eq!(*fan1.duties.lock().unwrap().last().unwrap(), 100);
+    {
+        let live = b.live.borrow();
+        assert!(live.faults.iter().any(|f| f.code.number() == 12));
+        assert_eq!(live.fan_stopped, [false, true]);
+        assert_eq!(live.fan_detail.as_deref(), Some("fan 2: 0 rpm"));
+    }
+
+    // Plugged back in at 30 s: back on the curve 5 s later, E12 gone.
+    b.run(19, 29).await;
+    fan2.set_rpm(Some(2900));
+    b.run(30, 33).await;
+    assert_eq!(fan(&b).duty_pct, 100, "still 100 % after 4 s turning");
+    b.run(34, 40).await;
+    assert_eq!(fan(&b), curve);
+    assert!(b.live.borrow().faults.iter().all(|f| f.code.number() != 12));
+    let d = b.finish().await;
+
+    // One E12 event, from the Pi, naming the fan, cleared.
+    let conn = rusqlite::Connection::open(&d.path).unwrap();
+    let (n, source, kind, detail, cleared): (i64, String, String, String, Option<String>) = conn
+        .query_row(
+            "SELECT count(*), source, kind, detail, cleared_ts FROM event WHERE code = 12",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!((n, source.as_str(), kind.as_str()), (1, "PI", "WARNING"));
+    assert_eq!(detail, "fan 2: 0 rpm");
+    assert!(cleared.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn fans_off_by_the_curve_are_not_a_stop() {
+    let (fan1, fan2) = (Chip::with_rpm(0), Chip::with_rpm(0));
+    let b = Bench::start_with("2026-11-24T10:00:00Z", true, false, fans(&[&fan1, &fan2]));
+    // 25 °C: below the battery curve's on point, the fans are off.
+    b.run(0, 30).await;
+    let live = b.live.borrow().clone();
+    assert_eq!(live.fan.unwrap().duty_pct, 0);
+    assert_eq!(live.fan_stopped, [false, false]);
+    assert!(live.faults.iter().all(|f| f.code.number() != 12));
+    b.finish().await;
 }

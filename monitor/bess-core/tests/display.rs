@@ -11,6 +11,7 @@
 mod common;
 
 use bess_core::colour::{Level, SampleLevels, WarningLevels, levels};
+use bess_core::deadfan::FanStatus;
 use bess_core::faults::{self, Severity};
 use bess_core::link::{LinkState, LinkSupervisor};
 use bess_core::live::{LiveTracker, Values};
@@ -384,8 +385,12 @@ impl Bench {
     }
 
     fn view(&self) -> bess_core::live::LiveState {
-        self.live
-            .view(&self.link.view(), None, &WarningLevels::default())
+        self.live.view(
+            &self.link.view(),
+            None,
+            FanStatus::default(),
+            &WarningLevels::default(),
+        )
     }
 }
 
@@ -468,4 +473,43 @@ fn mcu_restart_never_shows_the_old_values() {
     assert_eq!(b.view().values, Values::Hidden);
     b.frame(full_frame(BOOT2, 0));
     assert!(matches!(b.view().values, Values::Live(..)));
+}
+
+#[test]
+fn a_stopped_fan_shows_e12_with_the_mcu_faults() {
+    let mut b = Bench::new();
+    let mut t = full_frame(BOOT1, -150);
+    t.reported_faults = bits(&[19]);
+    b.frame(t);
+    b.config(BOOT1);
+    let fans = FanStatus {
+        rpm: [Some(1500), Some(0)],
+        stopped: [false, true],
+    };
+    let v = b
+        .live
+        .view(&b.link.view(), None, fans, &WarningLevels::default());
+    let codes: Vec<u8> = v.faults.iter().map(|f| f.code.number()).collect();
+    assert!(codes.contains(&12) && codes.contains(&19), "{codes:?}");
+    assert_eq!(
+        v.faults
+            .iter()
+            .find(|f| f.code.number() == 12)
+            .unwrap()
+            .name,
+        "FAN_FAULT"
+    );
+    assert!(!v.critical_banner);
+    assert_eq!(v.fan_stopped, [false, true]);
+    assert_eq!(v.fan_detail.as_deref(), Some("fan 2: 0 rpm"));
+    // Turning again: E12 gone.
+    let fans = FanStatus {
+        rpm: [Some(1500), Some(1480)],
+        stopped: [false, false],
+    };
+    let v = b
+        .live
+        .view(&b.link.view(), None, fans, &WarningLevels::default());
+    assert!(v.faults.iter().all(|f| f.code.number() != 12));
+    assert_eq!(v.fan_detail, None);
 }

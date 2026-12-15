@@ -1,6 +1,8 @@
 //! The Pi side of the preview: the real `bess-core` core ([`Core::run`],
 //! every task of D1) against the demo MCU, over the UART bytes of a
-//! [`link_pair`] instead of a serial port.
+//! [`link_pair`] instead of a serial port. For Expo 3 (DD-109)
+//! [`start_serial`] puts the same core on the real MCU UART instead, as
+//! `bess-core` does, so the screen shows the NUCLEO's frames.
 //!
 //! The screen reads the core's live-state `watch`, as `api_server` will
 //! (DD-14), and its link counters; `clock_manager` runs beside the core,
@@ -17,14 +19,16 @@ use bess_core::backup::BackupSettings;
 use bess_core::clock::ClockStatus;
 use bess_core::db::Store;
 use bess_core::detector::Write;
-use bess_core::link::LinkView;
+use bess_core::link::{LinkView, expo_fallback_config};
 use bess_core::live::LiveState;
 use bess_core::runtime::{
     Core, LinkEnd, Startup, Summary, interim_clock, link_pair, prepare_store, startup_events,
 };
+use bess_core::tasks::fan::FanOutput;
 use bess_core::tasks::hub::{self, SharedRing};
 use bess_core::writer::{self, DEFAULT_SOFT_LIMIT_BYTES, DbCommand, WriterSettings};
 use jiff::tz::TimeZone;
+use protocol::config::Config;
 use protocol::messages::FaultBits;
 use protocol::parser::ParserStats;
 use std::collections::VecDeque;
@@ -46,6 +50,8 @@ const STOP_WAIT: Duration = Duration::from_secs(3);
 /// The running preview. Its tasks run on the tokio runtime it was started
 /// on.
 pub struct Preview {
+    /// The demo MCU; not connected when the core runs on a serial port
+    /// ([`start_serial`]).
     pub mcu: Arc<Mutex<DemoMcu>>,
     pub live: watch::Receiver<LiveState>,
     pub link: watch::Receiver<LinkView>,
@@ -100,6 +106,92 @@ impl Preview {
 /// Outside a tokio runtime, or when the OS cannot start a thread.
 #[must_use]
 pub fn start(db: Option<PathBuf>) -> Preview {
+    start_on(db, None, None, Vec::new())
+}
+
+/// How long `WAIT_CONFIG` waits for the MCU's CONFIG before the Expo 3
+/// fallback is installed (`--fallback-config`, DD-109): five unanswered
+/// `CONFIG_REQUEST`s.
+pub const FALLBACK_WAIT: Duration = Duration::from_secs(5);
+
+/// Starts the core on the MCU UART `port` (from [`open_port`]) instead
+/// of the demo MCU (Expo 3, DD-109). With `fallback`, the link installs
+/// the built-in V3 example CONFIG ([`expo_fallback_config`]) when the MCU
+/// sends none within [`FALLBACK_WAIT`]. With `fan` (from [`open_fan`], fan
+/// 1 first), `fan_controller` drives those EMC2101s with its duty and reads
+/// their speeds.
+///
+/// # Panics
+///
+/// As [`start`].
+#[must_use]
+pub fn start_serial(
+    db: Option<PathBuf>,
+    port: std::fs::File,
+    fallback: bool,
+    fan: Vec<Box<dyn FanOutput>>,
+) -> Preview {
+    let fallback = fallback.then(|| (expo_fallback_config(), FALLBACK_WAIT));
+    start_on(db, Some(port), fallback, fan)
+}
+
+/// Opens the MCU UART at `device` as `bess-core` does: raw 115200 8N1.
+///
+/// # Errors
+///
+/// The device cannot be opened or configured, or this is not Linux.
+#[cfg(target_os = "linux")]
+pub fn open_port(device: &Path) -> Result<std::fs::File, String> {
+    bess_core::runtime::open_serial(device).map_err(|e| format!("{}: {e}", device.display()))
+}
+
+/// Off the Pi there is no MCU UART: always an error.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(target_os = "linux"))]
+pub fn open_port(device: &Path) -> Result<std::fs::File, String> {
+    Err(format!(
+        "{}: the MCU UART is only supported on the Pi (Linux)",
+        device.display()
+    ))
+}
+
+/// Opens the EMC2101 of an Expo 3 fan on the I2C bus `device`, for
+/// example `/dev/i2c-1` for fan 1 and `/dev/i2c-3` for fan 2 (DD-86, DD-109). The chip is first written when the core
+/// runs, so a missing chip shows up as a logged write failure.
+///
+/// # Errors
+///
+/// The bus cannot be opened, or this is not Linux.
+#[cfg(target_os = "linux")]
+pub fn open_fan(device: &Path) -> Result<Box<dyn FanOutput>, String> {
+    match bess_core::emc2101::open(device) {
+        Ok(chip) => Ok(Box::new(chip)),
+        Err(e) => Err(format!("{}: {e}", device.display())),
+    }
+}
+
+/// Off the Pi there is no I2C bus: always an error.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(target_os = "linux"))]
+pub fn open_fan(device: &Path) -> Result<Box<dyn FanOutput>, String> {
+    Err(format!(
+        "{}: the fan controller is only supported on the Pi (Linux)",
+        device.display()
+    ))
+}
+
+fn start_on(
+    db: Option<PathBuf>,
+    port: Option<std::fs::File>,
+    fallback: Option<(Config, Duration)>,
+    fan: Vec<Box<dyn FanOutput>>,
+) -> Preview {
     let tz = TimeZone::system();
     let (store, startup, db, db_error) = open_store(db);
     let (to_writer, writer) = writer::spawn(
@@ -121,6 +213,12 @@ pub fn start(db: Option<PathBuf>) -> Preview {
     let mcu = Arc::new(Mutex::new(DemoMcu::new(hub::now())));
     let (link, end) = link_pair();
     let mut core = Core::new(tz, startup.open_faults, startup.last_firmware);
+    if let Some((config, after)) = fallback {
+        core = core.with_fallback_config(config, after);
+    }
+    for output in fan {
+        core = core.with_fan_output(output);
+    }
     if let Some(path) = &db {
         let settings = BackupSettings {
             db: path.clone(),
@@ -136,7 +234,18 @@ pub fn start(db: Option<PathBuf>) -> Preview {
     let core = tokio::spawn(core.run(link, db_queue, Arc::new(interim_clock), async {
         let _ = stopped.await;
     }));
-    tokio::spawn(run_mcu(mcu.clone(), end));
+    match port {
+        None => {
+            tokio::spawn(run_mcu(mcu.clone(), end));
+        }
+        Some(port) => {
+            // The same two threads as `bess-core`: one reads the port, one
+            // writes what `uart_tx` sends.
+            let reader = port.try_clone().expect("serial port handle");
+            bess_core::runtime::spawn_reader(reader, end.from_mcu).expect("uart_rx_port thread");
+            bess_core::runtime::spawn_writer(port, end.to_mcu).expect("uart_tx_port thread");
+        }
+    }
     Preview {
         mcu,
         live,

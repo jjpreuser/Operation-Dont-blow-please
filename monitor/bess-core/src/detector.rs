@@ -403,7 +403,13 @@ fn fault_event(frame: &Frame<'_>, code: FaultCode, detail: Option<&str>) -> NewE
         kind,
         code: Some(code.number()),
         severity: severity.into(),
-        source: EventSource::Mcu,
+        // E12 is the Pi's own (fan speed, DD-39): the caller merges it into
+        // the MCU's bitmap.
+        source: if code == crate::deadfan::E12 {
+            EventSource::Pi
+        } else {
+            EventSource::Mcu
+        },
         system_type: None,
         frame: Some(FrameValues {
             signals: frame.signals,
