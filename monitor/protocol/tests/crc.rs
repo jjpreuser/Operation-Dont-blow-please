@@ -15,13 +15,7 @@ fn empty_input_is_init_value() {
 
 #[test]
 fn matches_every_reference_frame() {
-    for text in [
-        CONFIG,
-        CONFIG_REQUEST,
-        HEARTBEAT,
-        TELEMETRY_PUBLISHED,
-        TELEMETRY_CORRECTED,
-    ] {
+    for text in [CONFIG, CONFIG_REQUEST, HEARTBEAT, TELEMETRY] {
         let frame = hex(text);
         let n = frame.len();
         let sent = u16::from_le_bytes([frame[n - 2], frame[n - 1]]);

@@ -1,12 +1,12 @@
 # D1 – Pi software architecture
 
-Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-40, [decisions.md](decisions.md)); **in review since 2026-10-29**: DD-70 proposed (D8 sweep: a decision in this document that had no DD), DD-71 (repository layout per S1.3) agreed and the same day proposed again with a fifth crate `bess-fan-failsafe` (DD-59), and section 2 completed with the channels other documents rely on (writers to `db_writer`, E12 to `event_detector`, fan re-enable, RESET_ACK); open points below. DD-70 and DD-71 agreed 2026-11-02. On 2026-11-02 DD-19 dropped Slint and DD-87 proposed egui in the cage compositor. Follows DD-02 (core service + display app) and DD-03 (native Rust UI). **Code** since 2026-11-24: the `bess-core` binary runs the tasks of section 2 as tokio tasks with the channels drawn there (`monitor/bess-core/src/tasks/`, one module per box, plus a `live_state` task that merges the inputs of the live state watch), with port reader and writer threads and the `db_writer` thread (DD-99, agreed 2026-11-25); `clock_manager`, `maintenance` backups, `cloud_uploader`, `api_server` and the fan output are still to do.
+Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-40, [decisions.md](decisions.md)); **in review since 2026-10-29**: DD-70 proposed (D8 sweep: a decision in this document that had no DD), DD-71 (repository layout per S1.3) agreed and the same day proposed again with a fifth crate `bess-fan-failsafe` (DD-59), and section 2 completed with the channels other documents rely on (writers to `db_writer`, E12 to `event_detector`, fan re-enable, RESET_ACK); open points below. DD-70 and DD-71 agreed 2026-11-02. On 2026-11-02 DD-19 dropped Slint and DD-87 proposed egui in the cage compositor. Follows DD-02 (core service + display app) and DD-03 (native Rust UI). **Code** since 2026-11-24: the `bess-core` binary runs the tasks of section 2 as tokio tasks with the channels drawn there (`monitor/bess-core/src/tasks/`, one module per box, plus a `live_state` task that merges the inputs of the live state watch), with port reader and writer threads and the `db_writer` thread (DD-99, agreed 2026-11-25); `clock_manager` reads chrony and the RTC and publishes the clock status (DD-107, 2026-12-01) but does not gate the timestamps yet; `maintenance` backups, `cloud_uploader`, `api_server` and the fan output are still to do.
 
 ## 1. Processes and external interfaces
 
 ```mermaid
 flowchart LR
-    MCU["MCU STM32G071RB / BMS firmware"]
+    MCU["MCU STM32G081RB (NUCLEO-G071RB for Expo 3) / BMS firmware"]
     FANS["Fans (PWM out, tach in)"]
     RTC["RTC module"]
     NTP["NTP server"]
@@ -35,7 +35,9 @@ flowchart LR
     CORE -. "encrypted upload, queued + retried (S10.15)" .-> CLOUD
 ```
 
-UART: 115200 8N1, binary frames `AA 55`, protocol version 0x03, CRC-16/CCITT-FALSE (UART draft V2, DD-40).
+UART: 115200 8N1, binary frames `AA 55`, protocol version 0x03, CRC-16/CCITT-FALSE (UART draft V3, the same wire layout as V2, DD-40).
+
+Every measurement of the battery and the power path comes from the MCU over this UART; the Pi only receives it and has no analog inputs or measurement wiring of its own (DD-106). The fan tachs, the fan controllers and the RTC above are the Pi's only other inputs.
 
 ## 2. Inside bess-core
 
@@ -71,7 +73,7 @@ flowchart TB
     end
 
     subgraph API["Serving"]
-        HTTP["api_server (axum)\nREST/JSON, SSE, CSV export,\nPIN-protected actions (S9)"]
+        HTTP["api_server (axum)\nREST/JSON, SSE, CSV export,\nAdmin PIN login + actions (S9, DD-103)"]
         UDS["listener: Unix socket\n(display app)"]
         TCP["listener: TCP\n(laptop dashboard)"]
     end
@@ -118,7 +120,7 @@ flowchart TB
 
 `uart_tx` is the only writer to the serial port (DD-70); `link_supervisor` and `api_server` send it messages. RESET_ACK goes from `uart_rx` back to the waiting `api_server` request (matched by `request_id`, 2 s timeout, DD-38).
 
-Every task that logs an event or changes `core_state` sends it to `db_writer` (DD-15): besides the logging tasks, `uart_rx` (`FRAMES_LOST` and the communication counters, DD-66, S5.9), `clock_manager` (`TIME_INVALID`, `TIME_ADJUSTED`), `fan_controller` (`FAN_CTRL_RESET`, the `fan_off` state of DD-85) and `api_server` (`FAULT_RESET`, `PIN_LOCK`, `FAN_REENABLED`, PIN state). `fan_controller` hands E12 raise and clear to `event_detector`, which logs it like an MCU code (DD-34, DD-39).
+Every task that logs an event or changes `core_state` sends it to `db_writer` (DD-15): besides the logging tasks, `uart_rx` (`FRAMES_LOST` and the communication counters, DD-66, S5.9), `clock_manager` (`TIME_INVALID`, `TIME_ADJUSTED`), `fan_controller` (`FAN_CTRL_RESET`, the `fan_off` state of DD-85) and `api_server` (`FAULT_RESET`, `PIN_LOCK`, `FAN_REENABLED`, `ADMIN_LOGIN`, `PIN_CHANGED`, `SOH_BASELINE_RESET`, PIN state). `fan_controller` hands E12 raise and clear to `event_detector`, which logs it like an MCU code (DD-34, DD-39).
 
 ## 3. Proposed crate layout (Cargo workspace in `monitor/`)
 
@@ -156,5 +158,10 @@ Proposed 2026-11-02:
 - DD-87 Toolkit: egui/eframe + `egui_plot` inside the cage kiosk compositor; `cargo-deny` and `cargo-about` in CI; to check on the Pi 4 with the Touch Display 2.
 - DD-88 (proposed) Pi header pin map in [pi-pinout.md](pi-pinout.md): MCU UART on the PL011 (GPIO14/15), serial console off.
 - DD-89 Touchscreen: Raspberry Pi Touch Display 2, 5-inch, 720 × 1280, DSI.
+
+Agreed 2026-12-01:
+
+- DD-106 Every measurement comes from the MCU over the UART; the Pi only receives the data (no analog inputs, no measurement wiring to the Pi).
+- DD-107 The status data for System and Service: `uart_rx` and `event_detector` publish the link counters on a `watch` each; `clock_manager` runs beside the core, reads chrony and the RTC every 10 s and publishes the clock status (DD-79), not yet gating the timestamps; the IP addresses are read with `if-addrs` when a page asks.
 
 Open: SoH method (D9). Fan controller hardware and core-down fallback proposed in D10 ([fan-hardware.md](fan-hardware.md), DD-56 to DD-61).

@@ -4,7 +4,7 @@
 //! Colours come from the value itself, not from events, so a value can be
 //! red before the MCU trips (detection delay). Red is the protection limit
 //! from CONFIG (Table E); yellow is the S8.11 warning level, a display
-//! setting of the Pi (DD-81) because CONFIG V2 has no warning levels. Red
+//! setting of the Pi (DD-81) because CONFIG has no warning levels. Red
 //! wins over yellow; an invalid value (N/A) is never coloured.
 //!
 //! Which CONFIG limit colours which value (DD-92):
@@ -12,7 +12,8 @@
 //! - current: red at or above `chg_oc_mA` while charging (positive) or
 //!   `dis_oc_mA` while discharging; no yellow level;
 //! - NTC1 (cell): red at or beyond the charge trips (`chg_ot`, `chg_ut`) in
-//!   state CHARGING, the discharge trips (`dis_ot`, `dis_ut`) otherwise;
+//!   state CHARGING, the battery overtemperature trip (`batt_ot`, named
+//!   `dis_ot` before UART draft V3) and `dis_ut` otherwise;
 //! - NTC2 (terminal): red at or above `terminal_ot`; NTC3 (air out): red at
 //!   or above `air_ot`; NTC4: yellow only;
 //! - every temperature: the yellow levels of S8.11;
@@ -158,7 +159,7 @@ pub fn levels(
     let cell_limits = if charging {
         (config.chg_ot_trip_deci_c, config.chg_ut_trip_deci_c)
     } else {
-        (config.dis_ot_trip_deci_c, config.dis_ut_trip_deci_c)
+        (config.batt_ot_trip_deci_c, config.dis_ut_trip_deci_c)
     };
     SampleLevels {
         current,

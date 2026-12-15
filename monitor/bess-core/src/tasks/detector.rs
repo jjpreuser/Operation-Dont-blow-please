@@ -8,16 +8,19 @@
 //! frame before (DD-37); so does a gap in the broadcast if it fell behind.
 //! Its timer completes a snapshot when no samples come. Writes go to
 //! `db_writer`; a completed snapshot is reported to `maintenance` for the
-//! size guard (D3 §4). At shutdown the open snapshot is written with what
+//! size guard (D3 §4). The lost-frame count goes on a `watch` for System
+//! and Service (DD-66, S9.11). At shutdown the open snapshot is written with what
 //! it has.
 
 use super::hub::{McuFrame, SharedRing, now, send_db, sleep_until};
+use super::uart::publish;
+use crate::deadfan::{E12, FanStatus};
 use crate::detector::{EventDetector, Frame, Write};
 use crate::writer::DbCommand;
 use protocol::messages::FaultBits;
 use std::time::Instant;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 /// The `event_detector` task's logic around [`EventDetector`].
 #[derive(Debug)]
@@ -41,8 +44,10 @@ impl DetectorTask {
         }
     }
 
-    /// One frame from the broadcast.
-    pub fn on_frame(&mut self, frame: &McuFrame) -> Vec<Write> {
+    /// One frame from the broadcast, with the fan status now: a stopped fan
+    /// adds the Pi's E12 to the frame's faults (source PI, the detail naming
+    /// the fan; Expo dead-fan rule, [`crate::deadfan`]).
+    pub fn on_frame(&mut self, frame: &McuFrame, fans: &FanStatus) -> Vec<Write> {
         if frame.link.outages != self.outages {
             self.outages = frame.link.outages;
             self.det.on_offline();
@@ -57,17 +62,31 @@ impl DetectorTask {
         }
         // Events need a valid clock (DD-11); the DD-31 queue is still to do.
         if let Some(utc) = frame.utc {
+            let mut merged = *telemetry;
+            if fans.e12() {
+                merged.reported_faults.0 |= E12.mask();
+            }
             let f = Frame {
                 at: frame.at,
                 utc,
                 sequence: frame.sequence,
-                telemetry,
+                telemetry: &merged,
                 link: frame.link.state,
                 signals: frame.signals(),
                 firmware: frame.link.config().map(|c| c.firmware),
             };
             let ring = self.ring.lock();
-            out.extend(self.det.on_frame(&f, &ring));
+            out.extend(self.det.on_frame(&f, &ring).into_iter().map(|mut w| {
+                if let Write::Raise { event, .. } = &mut w
+                    && event.code == Some(E12.number())
+                {
+                    event.detail = match (event.detail.take(), fans.detail()) {
+                        (Some(a), Some(b)) => Some(format!("{b}; {a}")),
+                        (a, b) => b.or(a),
+                    };
+                }
+                w
+            }));
         }
         out
     }
@@ -107,6 +126,10 @@ pub struct DetectorIo {
     pub db: std::sync::mpsc::Sender<DbCommand>,
     /// "A snapshot is complete" to `maintenance`.
     pub snapshot_done: mpsc::Sender<()>,
+    /// Frames lost since core start (DD-66).
+    pub frames_lost: watch::Sender<u64>,
+    /// The fan status from `fan_controller`, for E12.
+    pub fans: watch::Receiver<FanStatus>,
 }
 
 /// Runs the task until the broadcast closes; returns the lost-frame count.
@@ -114,7 +137,10 @@ pub async fn run(mut task: DetectorTask, mut io: DetectorIo) -> u64 {
     loop {
         let writes = tokio::select! {
             frame = io.frames.recv() => match frame {
-                Ok(frame) => task.on_frame(&frame),
+                Ok(frame) => {
+                    let fans = *io.fans.borrow();
+                    task.on_frame(&frame, &fans)
+                }
                 Err(RecvError::Lagged(n)) => {
                     eprintln!("event_detector: {n} frames missed; reconciling with the next");
                     task.missed_frames();
@@ -125,6 +151,7 @@ pub async fn run(mut task: DetectorTask, mut io: DetectorIo) -> u64 {
             () = sleep_until(task.next_deadline()) => task.poll(now()),
         };
         deliver(writes, &io).await;
+        publish(&io.frames_lost, task.frames_lost_total());
     }
     let writes = task.flush();
     deliver(writes, &io).await;

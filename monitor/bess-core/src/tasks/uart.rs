@@ -72,12 +72,14 @@ impl UartRx {
 
 /// Runs `uart_rx` until `shutdown` resolves or the port reader stops.
 /// Returning drops the queue to `link_supervisor`, which then ends, and so
-/// on down the chain: that is how the core stops.
+/// on down the chain: that is how the core stops. The parser counters go
+/// to `stats` after every read that changed them (S5.9, S9.11).
 pub async fn run_rx<S>(
     mut rx: UartRx,
     mut from_port: mpsc::Receiver<Vec<u8>>,
     to_link: mpsc::Sender<RxFrame>,
     clock: Clock,
+    stats: watch::Sender<ParserStats>,
     shutdown: S,
 ) -> ParserStats
 where
@@ -88,7 +90,9 @@ where
         tokio::select! {
             bytes = from_port.recv() => {
                 let Some(bytes) = bytes else { break };
-                for frame in rx.on_bytes(now(), clock(), &bytes) {
+                let frames = rx.on_bytes(now(), clock(), &bytes);
+                publish(&stats, rx.stats());
+                for frame in frames {
                     if to_link.send(frame).await.is_err() {
                         return rx.stats();
                     }
@@ -98,6 +102,15 @@ where
         }
     }
     rx.stats()
+}
+
+/// Sets `value` on `to`, waking the readers only when it changed.
+pub fn publish<T: PartialEq>(to: &watch::Sender<T>, value: T) {
+    to.send_if_modified(|old| {
+        let changed = *old != value;
+        *old = value;
+        changed
+    });
 }
 
 /// The `uart_tx` logic: numbers and encodes, and gates the heartbeat.

@@ -1,5 +1,6 @@
-//! The example frames of UART draft V2 §10, as the hex text the draft
-//! prints. Every crate's tests and the simulated MCU take the reference
+//! The example frames of UART draft V3 §10, as the hex text the draft
+//! prints (the same bytes as V2, except the corrected TELEMETRY). Every
+//! crate's tests and the simulated MCU take the reference
 //! CONFIG from here, so there is one copy.
 //!
 //! These are the draft's Python-generated vectors: provisional layout
@@ -31,15 +32,11 @@ pub const CONFIG_REQUEST: &str = "AA 55 03 22 00 00 BA F7";
 /// HEARTBEAT, boot 1, revision 1, sequence 0.
 pub const HEARTBEAT: &str = "AA 55 03 10 08 00 01 00 00 00 01 00 00 00 77 AF";
 
-/// TELEMETRY as published. Validity 0x07DF has bits 5 (current) and 9 (NTC4)
-/// swapped against its description, see docs/design/firmware-requests.md §4.
-pub const TELEMETRY_PUBLISHED: &str = "
-    AA 55 03 01 26 00 E4 0C E4 0C E4 0C E4 0C 90 33 6A FF FD 00 FE 00 FF
-    00 00 00 01 00 00 00 00 DF 07 00 01 00 00 00 01 00 00 00 7E 1D 3D E4";
-
-/// TELEMETRY with validity 0x05FF, matching the draft's description
-/// (current valid, NTC4 absent), firmware-requests.md §4.
-pub const TELEMETRY_CORRECTED: &str = "
+/// TELEMETRY: boot 1, revision 1, `SoC` 75.50 %, NTC4 absent, charging at
+/// −1.50 A; validity 0x05FF. V2 printed 0x07DF, with bits 5 (current) and 9
+/// (NTC4) swapped; the Pi reported it (firmware-requests.md §4) and V3 fixed
+/// the frame and its generator.
+pub const TELEMETRY: &str = "
     AA 55 03 01 26 00 E4 0C E4 0C E4 0C E4 0C 90 33 6A FF FD 00 FE 00 FF
     00 00 00 01 00 00 00 00 FF 05 00 01 00 00 00 01 00 00 00 7E 1D BF CF";
 

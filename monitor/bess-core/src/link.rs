@@ -36,9 +36,15 @@
 //!   its last log is counted, and the count is logged as
 //!   [`LinkEvent::Repeated`] when the 10 s are over. So a loose connector
 //!   logs at most one event per kind of change per 10 s (DD-80).
+//! - Expo 3 only (DD-109, [`LinkSupervisor::with_fallback_config`]): when
+//!   the MCU sends no acceptable CONFIG within a set time in `WAIT_CONFIG`,
+//!   the Pi installs a built-in one with the telemetry identity and goes
+//!   ONLINE ([`LinkEvent::ConfigFallback`]). A real CONFIG for that identity
+//!   still replaces it. Off by default; production never does this (S2.4).
 
 use protocol::config::{Config, FirmwareVersion, Rejection};
 use protocol::messages::{AckStatus, CONFIG_LEN, Heartbeat, Identity, Message};
+use protocol::reference;
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -109,6 +115,11 @@ pub enum LinkEvent {
         config: Box<Config>,
         rejection: Rejection,
     },
+    /// Expo 3 (DD-109): the MCU sent no acceptable CONFIG in time, so the
+    /// Pi installed its built-in fallback with the telemetry identity. Logged
+    /// as `CONFIG_ACCEPTED` with a FALLBACK detail, not stored in
+    /// `mcu_config`: the MCU never sent it.
+    ConfigFallback(Box<Config>),
     /// `FW_CHANGE` (S7.5): an accepted CONFIG carries another firmware
     /// version than the one accepted before it (in this run, or the one
     /// given to [`LinkSupervisor::with_last_firmware`]).
@@ -260,6 +271,22 @@ pub struct LinkSupervisor {
     next_heartbeat: Instant,
     next_request: Instant,
     flap: FlapFilter,
+    /// Expo 3 fallback CONFIG and how long `WAIT_CONFIG` waits for the
+    /// MCU's own before using it (DD-109). `None` in production.
+    fallback: Option<(Config, Duration)>,
+    /// When the link last entered `WAIT_CONFIG` (or last tried the fallback).
+    wait_since: Instant,
+}
+
+/// The Expo 3 fallback CONFIG (DD-109): the UART draft V3 §10 example
+/// ([`reference::config`]) with `ntc_present_mask` 0x01, the one physical
+/// NTC of the NUCLEO-G071RB (firmware review reply Q3). Its identity is
+/// replaced by the telemetry identity when it is installed.
+#[must_use]
+pub fn expo_fallback_config() -> Config {
+    let mut config = reference::config();
+    config.ntc_present_mask = 0b0001;
+    config
 }
 
 /// The next time a periodic message is due: one period on, or one period
@@ -285,7 +312,20 @@ impl LinkSupervisor {
             next_heartbeat: now,
             next_request: now,
             flap: FlapFilter::default(),
+            fallback: None,
+            wait_since: now,
         }
+    }
+
+    /// Expo 3 only (DD-109): after `after` in `WAIT_CONFIG` without an
+    /// accepted CONFIG, install `config` with the telemetry identity and go
+    /// ONLINE, so the screen shows the MCU's (simulated) values while the MCU
+    /// does not answer `CONFIG_REQUEST` yet. A fallback that fails the
+    /// checks against that identity is tried again `after` later.
+    #[must_use]
+    pub fn with_fallback_config(mut self, config: Config, after: Duration) -> LinkSupervisor {
+        self.fallback = Some((config, after));
+        self
     }
 
     /// Seeds the firmware version of the last accepted CONFIG from an
@@ -377,6 +417,9 @@ impl LinkSupervisor {
         let mut next = self.next_heartbeat;
         if self.state == LinkState::WaitConfig {
             next = next.min(self.next_request);
+            if let Some((_, after)) = &self.fallback {
+                next = next.min(self.wait_since + *after);
+            }
         }
         if let (true, Some(last)) = (self.state != LinkState::Offline, self.last_frame) {
             next = next.min(last + self.data_timeout());
@@ -418,6 +461,9 @@ impl LinkSupervisor {
             && now.saturating_duration_since(last) >= self.data_timeout()
         {
             self.enter(LinkState::Offline, now, &mut out);
+        }
+        if self.state == LinkState::WaitConfig {
+            self.try_fallback(now, &mut out);
         }
         if self.state == LinkState::WaitConfig && now >= self.next_request {
             out.push(Output::Send(Message::ConfigRequest));
@@ -515,6 +561,32 @@ impl LinkSupervisor {
         self.next_heartbeat = now + self.heartbeat_period();
     }
 
+    /// Installs the Expo 3 fallback CONFIG once `WAIT_CONFIG` has waited
+    /// long enough (DD-109). No `CONFIG_ACK` (the MCU sent nothing to answer)
+    /// and no firmware bookkeeping (the fallback's 0.0.0 is not the MCU's).
+    fn try_fallback(&mut self, now: Instant, out: &mut Vec<Output>) {
+        let (Some((template, after)), Some(identity)) = (&self.fallback, self.identity) else {
+            return;
+        };
+        if now < self.wait_since + *after {
+            return;
+        }
+        let mut config = template.clone();
+        config.boot_counter = identity.boot_counter;
+        config.config_revision = identity.config_revision;
+        if config.check(identity).is_err() {
+            self.wait_since = now; // try again one wait later, not in a loop
+            return;
+        }
+        out.push(Output::Event(LinkEvent::ConfigFallback(Box::new(
+            config.clone(),
+        ))));
+        self.config = Some(Arc::new(config));
+        out.push(Output::Send(Message::Heartbeat(self.heartbeat())));
+        self.next_heartbeat = now + self.heartbeat_period();
+        self.enter(LinkState::Online, now, out);
+    }
+
     fn enter(&mut self, to: LinkState, now: Instant, out: &mut Vec<Output>) {
         let from = self.state;
         if from == to {
@@ -528,6 +600,7 @@ impl LinkSupervisor {
         if to == LinkState::WaitConfig {
             out.push(Output::Send(Message::ConfigRequest));
             self.next_request = now + CONFIG_REQUEST_PERIOD;
+            self.wait_since = now;
         }
     }
 }

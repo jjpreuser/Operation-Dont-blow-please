@@ -10,13 +10,22 @@
 //! (DD-99).
 
 pub mod aggregate;
+pub mod backup;
+pub mod clock;
 pub mod colour;
+pub mod csv;
 pub mod db;
+pub mod deadfan;
 pub mod detector;
+pub mod emc2101;
+pub mod estimate;
 pub mod fan;
 pub mod faults;
+pub mod history;
 pub mod link;
 pub mod live;
+pub mod net;
+pub mod probe;
 pub mod ring;
 pub mod runtime;
 pub mod sample;

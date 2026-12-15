@@ -1,8 +1,8 @@
 # D11 – State of health (SoH)
 
-Status: **Proposed 2026-10-29**, method chosen 2026-10-29: Ah between a lower voltage point and the BMS charge-stop voltage during the 8 A charge (the options are compared in trade-off T11, [decisions.md](decisions.md)); DD-63 to DD-65, [decisions.md](decisions.md); open points in section 7. Builds on D2 ([database.md](database.md)): `soh` table; D3 ([data-lifecycle.md](data-lifecycle.md)): 1 s samples, Ah integration (DD-46); D9 / [firmware-requests.md](firmware-requests.md) §1. Decisions it relies on: DD-08 (Pi integrates Ah), DD-24 (`CAP_AH` and limits from CONFIG, Pi-only settings in TOML), DD-41 (invalid fields), DD-44 (shown SoC only from the MCU).
+Status: **Proposed 2026-10-29**, method chosen 2026-10-29: Ah between a lower voltage point and the BMS charge-stop voltage during the 8 A charge (the options are compared in trade-off T11, [decisions.md](decisions.md)); DD-63 to DD-65, [decisions.md](decisions.md); open points in section 7. The baseline reset moved from System info to the Admin page 2026-11-30 (DD-103). The baseline reset moved from System info to the Admin page 2026-11-30 (DD-103). Builds on D2 ([database.md](database.md)): `soh` table; D3 ([data-lifecycle.md](data-lifecycle.md)): 1 s samples, Ah integration (DD-46); D9 / [firmware-requests.md](firmware-requests.md) §1. Decisions it relies on: DD-08 (Pi integrates Ah), DD-24 (`CAP_AH` and limits from CONFIG, Pi-only settings in TOML), DD-41 (invalid fields), DD-44 (shown SoC only from the MCU).
 
-Requirements: S10.9 (SoH, stored for the trend graph; wording change proposed in section 6), S8.13 (time to full uses SoH), S9.4 (SoH gauge), S9.11 (System info: measured capacity, baseline reset), Table B (SoH 1 %, updated daily), E1.7 (20–85 % SoC window), E5.2–E5.3 (CC/CV charger, 8.0 A ± 5 %), E5.8 (CHARGING state), E5.9 (charging curve for the selected cells), Table D (9.6 Ah pack, 4S3P).
+Requirements: S10.9 (SoH, stored for the trend graph; wording change proposed in section 6), S8.13 (time to full uses SoH), S9.4 (SoH gauge), S9.11 (System info: measured capacity), S9.12 (baseline reset, on the Admin page, DD-103), Table B (SoH 1 %, updated daily), E1.7 (20–85 % SoC window), E5.2–E5.3 (CC/CV charger, 8.0 A ± 5 %), E5.8 (CHARGING state), E5.9 (charging curve for the selected cells), Table D (9.6 Ah pack, 4S3P).
 
 SoH is information for the user and service; nothing safety-related depends on it (S11.27).
 
@@ -66,7 +66,7 @@ A result needs a charge that starts below `V_low`. Charges that only top up from
 
 - **Shown SoH** = median of the last 5 stored results (fewer at the start), rounded to 1 % (Table B). The graph shows every result.
 - **Before a baseline exists:** "N/A – being measured"; calculations use 100 %. The first result after the baseline is 100 % by definition.
-- **Battery replaced:** a PIN-protected "Reset SoH baseline" action on System info (S9) clears `core_state.soh_baseline` and logs an event; the `soh` history is kept.
+- **Battery replaced:** a "Reset SoH baseline" action on the Admin page, behind the PIN login (S9.12, DD-103, [screen-layout.md](screen-layout.md) §3.6; on System info until 2026-11-30), clears `core_state.soh_baseline` and logs `SOH_BASELINE_RESET`; the `soh` history is kept. System info only shows the SoH and the measured capacity.
 - **Time to full (S8.13):** (100 % − SoC) × `CAP_AH` × SoH / |I|.
 - **Time to empty (S8.13):** remaining Ah / |I| with remaining Ah = SoC × `CAP_AH` × SoH.
 

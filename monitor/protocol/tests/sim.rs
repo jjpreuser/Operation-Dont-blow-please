@@ -74,3 +74,24 @@ fn the_accepted_identity_comes_from_the_last_heartbeat() {
     );
     assert_eq!(mcu.accepted(), None, "a reset forgets the heartbeat");
 }
+
+#[test]
+fn a_changed_config_is_sent_and_stamped_into_telemetry() {
+    let mut mcu = SimMcu::new(reference::config());
+    mcu.config_mut().config_revision += 1;
+    let mut bytes = mcu.config_frame();
+    bytes.extend(mcu.telemetry(Telemetry::from_bytes(&[0; TELEMETRY_LEN])));
+    let frames = decode(&bytes);
+    let Message::Config(payload) = &frames[0].1 else {
+        panic!("{:?}", frames[0].1);
+    };
+    let sent = protocol::config::Config::from_bytes(payload);
+    assert_eq!(
+        sent.config_revision,
+        reference::config().config_revision + 1
+    );
+    let Message::Telemetry(t) = &frames[1].1 else {
+        panic!("{:?}", frames[1].1);
+    };
+    assert_eq!(t.identity(), sent.identity());
+}

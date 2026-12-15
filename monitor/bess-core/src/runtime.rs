@@ -16,12 +16,14 @@
 //! The byte link is two channels, so tests run the same tasks against a
 //! simulated MCU without a serial port.
 
+use crate::backup::BackupSettings;
 use crate::db::{APP_VERSION, CoreKey, NewEvent, SystemType};
+use crate::deadfan::FanStatus;
 use crate::link::{LinkState, LinkView};
 use crate::live::LiveState;
 use crate::tasks::aggregator::{self, AggregatorIo, AggregatorTask};
 use crate::tasks::detector::{self, DetectorIo, DetectorTask};
-use crate::tasks::fan::{self, FanIo, FanTask};
+use crate::tasks::fan::{self, FanIo, FanOutput, FanTask};
 use crate::tasks::hub::{self, BROADCAST, Clock, QUEUE, SharedRing};
 use crate::tasks::link::{self as link_task, LinkIo, LinkTask};
 use crate::tasks::live::{self, LiveIo, LiveTask};
@@ -31,13 +33,14 @@ use crate::wallclock::utc_text;
 use crate::writer::DbCommand;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use protocol::config::FirmwareVersion;
+use protocol::config::{Config, FirmwareVersion};
 use protocol::messages::FaultBits;
 use protocol::parser::ParserStats;
 use std::future::Future;
 use std::io::{Read, Write};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 use tokio::sync::{broadcast, mpsc as tmpsc, watch};
 
 /// Bytes per read from the port: about 20 ms at 115200 baud.
@@ -95,6 +98,45 @@ pub fn interim_clock() -> Option<Timestamp> {
     (now.to_zoned_datetime(jiff::tz::TimeZone::UTC).year() >= BUILD_YEAR).then_some(now)
 }
 
+/// What a core start reads from the database before the tasks run (D5 §1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Startup {
+    /// The faults still open in the event log, for reconciliation (DD-37).
+    pub open_faults: FaultBits,
+    /// The firmware of the newest accepted CONFIG (`FW_CHANGE`, DD-90).
+    pub last_firmware: Option<FirmwareVersion>,
+    /// `core_state.last_alive_ts`, for `LOG_GAP` (DD-30).
+    pub last_alive: Option<Timestamp>,
+    /// Whether the previous run ended with `SHUTDOWN`.
+    pub clean: bool,
+    /// Snapshots a crash left open, now marked complete (DD-97).
+    pub stale_snapshots: usize,
+    /// `core_state.last_backup_ts`, for the catch-up backup (DD-108).
+    pub last_backup: Option<Timestamp>,
+}
+
+/// The start-up steps on a freshly opened store: completes a snapshot a
+/// crash left open, then reads what [`Startup`] holds.
+///
+/// # Errors
+///
+/// The store's errors.
+pub fn prepare_store(store: &mut crate::db::Store) -> crate::db::Result<Startup> {
+    let stale_snapshots = store.complete_stale_snapshots()?;
+    Ok(Startup {
+        open_faults: store.open_fault_codes()?,
+        last_firmware: store.latest_accepted_config()?.map(|c| c.firmware),
+        last_alive: store
+            .core_state(CoreKey::LastAliveTs)?
+            .and_then(|t| crate::wallclock::parse_utc_text(&t)),
+        clean: store.last_system_type()?.as_deref() == Some("SHUTDOWN"),
+        stale_snapshots,
+        last_backup: store
+            .core_state(CoreKey::LastBackupTs)?
+            .and_then(|t| crate::wallclock::parse_utc_text(&t)),
+    })
+}
+
 /// The `STARTUP` and `LOG_GAP` events of a core start (DD-30, S10.17).
 /// `last_alive` is `core_state.last_alive_ts`; `clean` says whether the
 /// previous run ended with `SHUTDOWN`.
@@ -138,8 +180,8 @@ pub struct Summary {
 }
 
 /// The core before it runs: what it got from the database at start-up,
-/// and the two `watch`es other parts read (the live state for `api_server`,
-/// DD-14; the link).
+/// the `watch`es other parts read (the live state for `api_server`,
+/// DD-14; the link; the link counters) and the ring buffer.
 #[derive(Debug)]
 pub struct Core {
     tz: TimeZone,
@@ -147,6 +189,16 @@ pub struct Core {
     last_firmware: Option<FirmwareVersion>,
     live: watch::Sender<LiveState>,
     link: watch::Sender<LinkView>,
+    parser: watch::Sender<ParserStats>,
+    frames_lost: watch::Sender<u64>,
+    ring: SharedRing,
+    /// Where the daily backups go and when the last one was made (DD-48).
+    backup: Option<(BackupSettings, Option<Timestamp>)>,
+    /// Expo 3 fallback CONFIG and its wait (DD-109); `None` in production.
+    fallback: Option<(Config, Duration)>,
+    /// The fan controller chips, fan 1 first (Expo 3, DD-109); empty = no
+    /// fan output.
+    fan_outputs: Vec<Box<dyn FanOutput>>,
 }
 
 impl Core {
@@ -166,7 +218,47 @@ impl Core {
             last_firmware,
             live: watch::channel(live::initial()).0,
             link: watch::channel(LinkView::default()).0,
+            parser: watch::channel(ParserStats::default()).0,
+            frames_lost: watch::channel(0).0,
+            ring: SharedRing::new(),
+            backup: None,
+            fallback: None,
+            fan_outputs: Vec::new(),
         }
+    }
+
+    /// Expo 3 only (DD-109): when the MCU sends no acceptable CONFIG
+    /// within `after` of `WAIT_CONFIG`, the link installs `config` (with
+    /// the telemetry identity) and goes ONLINE. See
+    /// [`LinkSupervisor::with_fallback_config`](crate::link::LinkSupervisor::with_fallback_config).
+    #[must_use]
+    pub fn with_fallback_config(mut self, config: Config, after: Duration) -> Core {
+        self.fallback = Some((config, after));
+        self
+    }
+
+    /// Expo 3 (DD-109): `fan_controller` writes its duty to `output` on
+    /// every run and reads that fan's speed (one EMC2101 per fan,
+    /// [`crate::emc2101`], DD-86). Call once per fan, fan 1 first; only the
+    /// first [`fan::FANS`] are driven. Without this call the duty is only
+    /// shown and stored.
+    #[must_use]
+    pub fn with_fan_output(mut self, output: Box<dyn FanOutput>) -> Core {
+        self.fan_outputs.push(output);
+        self
+    }
+
+    /// Turns on the daily backup (S10.14, DD-48): `settings` says where,
+    /// `last_backup` is [`Startup::last_backup`]. Without this call the
+    /// core makes no backups.
+    #[must_use]
+    pub fn with_backups(
+        mut self,
+        settings: BackupSettings,
+        last_backup: Option<Timestamp>,
+    ) -> Core {
+        self.backup = Some((settings, last_backup));
+        self
     }
 
     /// What the screen shows, updated on every change (S8).
@@ -181,6 +273,26 @@ impl Core {
         self.link.subscribe()
     }
 
+    /// The frame parser counters since core start (S5.9): frames, CRC,
+    /// length, version and unknown-id errors, skipped bytes.
+    #[must_use]
+    pub fn parser_stats(&self) -> watch::Receiver<ParserStats> {
+        self.parser.subscribe()
+    }
+
+    /// Frames lost since core start, from the sequence numbers (DD-66).
+    #[must_use]
+    pub fn frames_lost(&self) -> watch::Receiver<u64> {
+        self.frames_lost.subscribe()
+    }
+
+    /// The 1 h ring buffer the tasks fill, for the last-hour graphs and CSV
+    /// (DD-49): `api_server` will read it, the display preview does now.
+    #[must_use]
+    pub fn ring(&self) -> SharedRing {
+        self.ring.clone()
+    }
+
     /// Runs the tasks until `shutdown` resolves or the MCU side of the link
     /// closes, then stops them in order and writes `SHUTDOWN` (D5 §1).
     /// `db` is the `db_writer` thread's queue, `clock` the wall clock.
@@ -189,6 +301,10 @@ impl Core {
     ///
     /// If one of the tasks panicked (in the Pi build a panic aborts the
     /// process instead, DD-17).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the one place that wires every D1 task and its channels, in order"
+    )]
     pub async fn run<S>(
         self,
         link: Link,
@@ -200,12 +316,13 @@ impl Core {
         S: Future<Output = ()>,
     {
         let start = hub::now();
-        let ring = SharedRing::new();
+        let ring = self.ring;
         let (rx_frames, from_rx) = tmpsc::channel(QUEUE);
         let (to_tx, from_link) = tmpsc::channel(QUEUE);
         let (frames, _) = broadcast::channel(BROADCAST);
         let (samples, samples_rx) = broadcast::channel(BROADCAST);
         let (demand, demand_rx) = watch::channel(None);
+        let (rpm, rpm_rx) = watch::channel(FanStatus::default());
         let (alive, alive_rx) = watch::channel(start);
         let (snapshot_done, snapshot_rx) = tmpsc::channel(QUEUE);
         // Every receiver exists before the first frame is sent.
@@ -214,11 +331,14 @@ impl Core {
             link: self.link.subscribe(),
             demand,
             alive,
+            rpm,
+            outputs: self.fan_outputs,
         };
         let live_io = LiveIo {
             frames: frames.subscribe(),
             link: self.link.subscribe(),
             fan: demand_rx.clone(),
+            rpm: rpm_rx.clone(),
             live: self.live,
         };
         let agg_io = AggregatorIo {
@@ -230,10 +350,20 @@ impl Core {
             frames: frames.subscribe(),
             db: db.clone(),
             snapshot_done,
+            frames_lost: self.frames_lost,
+            fans: rpm_rx.clone(),
+        };
+        let (maint_task, backup) = match self.backup {
+            Some((settings, last)) => (
+                MaintenanceTask::with_backups(self.tz.clone(), last),
+                Some(settings),
+            ),
+            None => (MaintenanceTask::new(), None),
         };
         let maint_io = MaintenanceIo {
             snapshot_done: snapshot_rx,
             db: db.clone(),
+            backup,
         };
         let link_io = LinkIo {
             from_rx,
@@ -243,14 +373,15 @@ impl Core {
             samples,
             ring: ring.clone(),
             fan: demand_rx,
+            rpm: rpm_rx,
             db: db.clone(),
         };
 
-        let link_h = tokio::spawn(link_task::run(
-            LinkTask::new(start, self.last_firmware),
-            link_io,
-            clock.clone(),
-        ));
+        let mut link_logic = LinkTask::new(start, self.last_firmware);
+        if let Some((config, after)) = self.fallback {
+            link_logic = link_logic.with_fallback_config(config, after);
+        }
+        let link_h = tokio::spawn(link_task::run(link_logic, link_io, clock.clone()));
         let tx_h = tokio::spawn(uart::run_tx(
             UartTx::new(),
             from_link,
@@ -268,17 +399,14 @@ impl Core {
             DetectorTask::new(self.open_faults, ring),
             det_io,
         ));
-        let maint_h = tokio::spawn(maintenance::run(
-            MaintenanceTask::new(),
-            maint_io,
-            clock.clone(),
-        ));
+        let maint_h = tokio::spawn(maintenance::run(maint_task, maint_io, clock.clone()));
 
         let parser = uart::run_rx(
             UartRx::new(),
             link.from_mcu,
             rx_frames,
             clock.clone(),
+            self.parser,
             shutdown,
         )
         .await;

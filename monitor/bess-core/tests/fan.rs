@@ -229,6 +229,36 @@ fn an_invalid_input_demands_100() {
     );
 }
 
+/// Expo 3 (DD-109): the NUCLEO's CONFIG has only NTC1.
+fn ntc1_only() -> Config {
+    config_with(BOOT1, |c| c.ntc_present_mask = 0b0001)
+}
+
+#[test]
+fn without_ntc3_the_battery_curve_alone_sets_the_duty() {
+    let mut bench = Bench::new(ntc1_only());
+    // NTC3 invalid (not fitted): no 100 %, the battery curve rules.
+    assert_eq!(bench.online(&frame(Some(20.0), None)), demand(0, BATTERY));
+    assert_eq!(bench.online(&frame(Some(31.0), None)), demand(34, BATTERY)); // 33.5 rounds up
+    assert_eq!(bench.online(&frame(Some(40.0), None)), demand(65, BATTERY));
+    assert_eq!(bench.online(&frame(Some(46.0), None)), demand(100, BATTERY));
+    // A hot NTC3 value is ignored too.
+    assert_eq!(
+        bench.online(&frame(Some(40.0), Some(45.0))),
+        demand(65, BATTERY)
+    );
+    // Hysteresis still works: down to 28 °C stays ON at the minimum.
+    assert_eq!(bench.online(&frame(Some(28.0), None)), demand(30, BATTERY));
+    assert_eq!(bench.online(&frame(Some(27.0), None)), demand(0, BATTERY));
+}
+
+#[test]
+fn without_ntc3_an_invalid_ntc1_still_demands_100() {
+    let mut bench = Bench::new(ntc1_only());
+    assert_eq!(bench.online(&frame(None, None)), demand(100, BATTERY));
+    assert_eq!(bench.online(&frame(Some(20.0), None)), demand(0, BATTERY));
+}
+
 #[test]
 fn an_invalid_input_keeps_the_curve_state() {
     let mut bench = Bench::new(reference());

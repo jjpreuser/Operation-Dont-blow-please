@@ -6,7 +6,7 @@ mod common;
 
 use bess_core::link::{
     CONFIG_REQUEST_PERIOD, DEFAULT_DATA_TIMEOUT, FLAP_WINDOW, LinkEvent, LinkState, LinkSupervisor,
-    Output,
+    Output, expo_fallback_config,
 };
 use common::{BOOT1, BOOT1_REV2, BOOT2, config_with, ms, telemetry_frame};
 use protocol::config::{Config, FirmwareVersion, Rejection, Violation};
@@ -669,4 +669,177 @@ fn next_deadline_covers_timeout_request_and_flap_window() {
     link.poll(t0 + ms(1200));
     // Heartbeat t0 + 2 s, request t0 + 2.2 s, timeout t0 + 3.2 s.
     assert_eq!(link.next_deadline(), t0 + ms(2000));
+}
+
+// --- Expo 3 fallback CONFIG (DD-109) --------------------------------------
+
+/// The wait before the fallback in these tests, as in the Expo display.
+const FALLBACK_WAIT: u64 = 5000;
+
+/// A supervisor with the Expo fallback CONFIG.
+fn with_fallback(t0: Instant) -> LinkSupervisor {
+    LinkSupervisor::new(t0).with_fallback_config(expo_fallback_config(), ms(FALLBACK_WAIT))
+}
+
+/// TELEMETRY with `identity` every second from `from` (exclusive) up to
+/// `until` (inclusive), polling after each one, as an MCU that never answers
+/// `CONFIG_REQUEST` would give. Returns every output.
+fn telemetry_until(
+    link: &mut LinkSupervisor,
+    identity: Identity,
+    from: Instant,
+    until: Instant,
+) -> Vec<Output> {
+    let mut out = Vec::new();
+    let mut now = from;
+    while now + ms(1000) <= until {
+        now += ms(1000);
+        out.extend(link.on_message(now, &telemetry(identity)));
+        out.extend(link.poll(now));
+    }
+    out
+}
+
+#[test]
+fn expo_fallback_is_the_v3_example_with_ntc1_only_and_passes_the_checks() {
+    let config = expo_fallback_config();
+    assert_eq!(config.ntc_present_mask, 0b0001);
+    assert_eq!(config.capacity_mah, 9600);
+    let mut with_identity = config.clone();
+    with_identity.boot_counter = BOOT1_REV2.boot_counter;
+    with_identity.config_revision = BOOT1_REV2.config_revision;
+    assert_eq!(with_identity.check(BOOT1_REV2), Ok(()));
+}
+
+#[test]
+fn without_a_fallback_wait_config_keeps_waiting() {
+    let t0 = Instant::now();
+    let mut link = LinkSupervisor::new(t0);
+    link.on_message(t0, &telemetry(BOOT1));
+    let out = telemetry_until(&mut link, BOOT1, t0, t0 + ms(30_000));
+    assert_eq!(link.state(), LinkState::WaitConfig);
+    assert!(link.config().is_none());
+    assert!(
+        !events(&out)
+            .iter()
+            .any(|e| matches!(e, LinkEvent::ConfigFallback(_)))
+    );
+}
+
+#[test]
+fn fallback_installs_after_the_wait_with_the_telemetry_identity() {
+    let t0 = Instant::now();
+    let mut link = with_fallback(t0);
+    link.on_message(t0, &telemetry(BOOT1_REV2));
+    // Trigger: not before the wait is over ...
+    let before = telemetry_until(&mut link, BOOT1_REV2, t0, t0 + ms(FALLBACK_WAIT - 1000));
+    assert_eq!(link.state(), LinkState::WaitConfig);
+    assert!(!link.shows_values());
+    assert!(
+        sent(&before)
+            .iter()
+            .all(|m| !matches!(m, Message::ConfigAck(_)))
+    );
+    // ... and at the wait, ONLINE with the fallback for this identity.
+    let at = t0 + ms(FALLBACK_WAIT);
+    let mut out = link.on_message(at, &telemetry(BOOT1_REV2));
+    out.extend(link.poll(at));
+    assert_eq!(link.state(), LinkState::Online);
+    assert!(link.shows_values());
+    let config = link.config().expect("fallback installed");
+    assert_eq!(config.identity(), BOOT1_REV2);
+    assert_eq!(config.ntc_present_mask, 0b0001);
+    let expected = Config {
+        boot_counter: 1,
+        config_revision: 2,
+        ..expo_fallback_config()
+    };
+    assert_eq!(
+        events(&out),
+        vec![
+            &LinkEvent::ConfigFallback(Box::new(expected)),
+            &change(LinkState::WaitConfig, LinkState::Online),
+        ]
+    );
+    // The heartbeat carries the installed identity at once; no CONFIG_ACK,
+    // since the MCU sent no CONFIG.
+    assert!(sent(&out).contains(&&heartbeat(BOOT1_REV2)));
+    assert!(
+        sent(&out)
+            .iter()
+            .all(|m| !matches!(m, Message::ConfigAck(_)))
+    );
+    // ONLINE sends no more CONFIG_REQUEST.
+    let after = telemetry_until(&mut link, BOOT1_REV2, at, at + ms(3000));
+    assert!(!sent(&after).contains(&&Message::ConfigRequest));
+}
+
+#[test]
+fn a_real_config_replaces_the_fallback() {
+    let t0 = Instant::now();
+    let mut link = with_fallback(t0);
+    link.on_message(t0, &telemetry(BOOT1));
+    telemetry_until(&mut link, BOOT1, t0, t0 + ms(FALLBACK_WAIT));
+    assert_eq!(link.config().map(|c| c.ntc_present_mask), Some(0b0001));
+    // Recovery to the normal path: the MCU answers after all.
+    let now = t0 + ms(FALLBACK_WAIT + 500);
+    let out = link.on_message(now, &valid_config(BOOT1));
+    assert_eq!(sent(&out)[0], &ack(BOOT1, AckStatus::Accepted));
+    assert!(matches!(events(&out)[0], LinkEvent::ConfigAccepted(_)));
+    assert_eq!(link.state(), LinkState::Online);
+    // The reference CONFIG has NTC1-3 (0x07), the fallback only NTC1.
+    assert_eq!(link.config().map(|c| c.ntc_present_mask), Some(0b0111));
+}
+
+#[test]
+fn mcu_restart_drops_the_fallback_and_waits_again() {
+    let t0 = Instant::now();
+    let mut link = with_fallback(t0);
+    link.on_message(t0, &telemetry(BOOT1));
+    let installed = t0 + ms(FALLBACK_WAIT);
+    telemetry_until(&mut link, BOOT1, t0, installed);
+    assert_eq!(link.state(), LinkState::Online);
+    let restart = installed + ms(1000);
+    link.on_message(restart, &telemetry(BOOT2));
+    assert_eq!(link.state(), LinkState::WaitConfig);
+    assert!(link.config().is_none());
+    // The wait starts again for the new identity.
+    telemetry_until(
+        &mut link,
+        BOOT2,
+        restart,
+        restart + ms(FALLBACK_WAIT - 1000),
+    );
+    assert_eq!(link.state(), LinkState::WaitConfig);
+    telemetry_until(
+        &mut link,
+        BOOT2,
+        restart + ms(FALLBACK_WAIT - 1000),
+        restart + ms(FALLBACK_WAIT),
+    );
+    assert_eq!(link.state(), LinkState::Online);
+    assert_eq!(link.config().map(Config::identity), Some(BOOT2));
+}
+
+#[test]
+fn a_fallback_that_fails_the_checks_is_retried_one_wait_later() {
+    let t0 = Instant::now();
+    let bad = Config {
+        chemistry: 2, // not LFP: invalid content
+        ..expo_fallback_config()
+    };
+    let mut link = LinkSupervisor::new(t0).with_fallback_config(bad, ms(FALLBACK_WAIT));
+    link.on_message(t0, &telemetry(BOOT1));
+    let at = t0 + ms(FALLBACK_WAIT);
+    let out = telemetry_until(&mut link, BOOT1, t0, at);
+    assert_eq!(link.state(), LinkState::WaitConfig);
+    assert!(link.config().is_none());
+    assert!(
+        !events(&out)
+            .iter()
+            .any(|e| matches!(e, LinkEvent::ConfigFallback(_)))
+    );
+    // Not a busy loop: the next try is one wait later, after the
+    // regular request and heartbeat.
+    assert!(link.next_deadline() > at);
 }

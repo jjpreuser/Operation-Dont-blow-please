@@ -16,8 +16,7 @@ fn ids(frames: &[protocol::frame::Frame]) -> Vec<MessageId> {
 fn decodes_reference_frames() {
     let mut p = pi();
     for (text, id) in [
-        (TELEMETRY_PUBLISHED, MessageId::Telemetry),
-        (TELEMETRY_CORRECTED, MessageId::Telemetry),
+        (TELEMETRY, MessageId::Telemetry),
         (CONFIG, MessageId::Config),
     ] {
         let bytes = hex(text);
@@ -27,7 +26,7 @@ fn decodes_reference_frames() {
         assert_eq!(frames[0].sequence, 0);
         assert_eq!(frames[0].payload, &bytes[6..bytes.len() - 2]);
     }
-    assert_eq!(p.stats().frames, 3);
+    assert_eq!(p.stats().frames, 2);
     assert_eq!(p.stats().errors(), 0);
     assert_eq!(p.buffered(), 0);
 }
@@ -59,7 +58,7 @@ fn one_byte_at_a_time() {
 fn several_frames_in_one_read() {
     let mut stream = Vec::new();
     for seq in 0..5u8 {
-        let frame = hex(TELEMETRY_CORRECTED);
+        let frame = hex(TELEMETRY);
         stream.extend(encode(MessageId::Telemetry, seq, &frame[6..44]).unwrap());
     }
     stream.extend(hex(CONFIG));
@@ -72,7 +71,7 @@ fn several_frames_in_one_read() {
 
 #[test]
 fn every_split_point_gives_the_same_frames() {
-    let mut stream = hex(TELEMETRY_CORRECTED);
+    let mut stream = hex(TELEMETRY);
     stream.extend(hex(CONFIG));
     for cut in 0..=stream.len() {
         let mut p = pi();
@@ -89,9 +88,9 @@ fn every_split_point_gives_the_same_frames() {
 #[test]
 fn garbage_before_and_between_frames_is_skipped() {
     let mut stream = b"\x00\xAAjunk\xAA\xAA".to_vec();
-    stream.extend(hex(TELEMETRY_CORRECTED));
+    stream.extend(hex(TELEMETRY));
     stream.extend(b"\x55\x55\xAA");
-    stream.extend(hex(TELEMETRY_CORRECTED));
+    stream.extend(hex(TELEMETRY));
     let mut p = pi();
     assert_eq!(ids(&p.push(&stream)), [MessageId::Telemetry; 2]);
     assert_eq!(p.stats().discarded_bytes, 8 + 3);
@@ -101,7 +100,7 @@ fn garbage_before_and_between_frames_is_skipped() {
 #[test]
 fn header_bytes_inside_a_payload_are_data() {
     // boot_counter = AA 55 03 01, which looks like the start of a TELEMETRY frame.
-    let mut payload = hex(TELEMETRY_CORRECTED)[6..44].to_vec();
+    let mut payload = hex(TELEMETRY)[6..44].to_vec();
     payload[28..32].copy_from_slice(&[0xAA, 0x55, 0x03, 0x01]);
     let frame = encode(MessageId::FaultUpdate, 9, &payload).unwrap();
     let mut p = pi();
@@ -137,7 +136,7 @@ fn debug_shows_only_the_buffered_bytes() {
 
 #[test]
 fn bad_crc_is_counted_and_the_next_frame_found() {
-    let good = hex(TELEMETRY_CORRECTED);
+    let good = hex(TELEMETRY);
     let mut bad = good.clone();
     bad[20] ^= 0x01;
     let mut stream = bad;
@@ -162,7 +161,7 @@ fn corrupted_crc_bytes_are_detected() {
 fn truncated_frame_does_not_hide_the_next_one() {
     // The first frame loses its last 10 bytes; its length field then swallows
     // the start of the next frame, the CRC fails and the parser resyncs.
-    let good = hex(TELEMETRY_CORRECTED);
+    let good = hex(TELEMETRY);
     let mut stream = good[..good.len() - 10].to_vec();
     stream.extend(&good);
     stream.extend(&good);
@@ -174,9 +173,9 @@ fn truncated_frame_does_not_hide_the_next_one() {
 
 #[test]
 fn wrong_version_is_counted() {
-    let payload = hex(TELEMETRY_CORRECTED)[6..44].to_vec();
+    let payload = hex(TELEMETRY)[6..44].to_vec();
     let mut stream = raw_frame(0x02, 0x01, 0, &payload);
-    stream.extend(hex(TELEMETRY_CORRECTED));
+    stream.extend(hex(TELEMETRY));
     let mut p = pi();
     assert_eq!(ids(&p.push(&stream)), [MessageId::Telemetry]);
     assert_eq!(p.stats().version_errors, 1);
@@ -185,7 +184,7 @@ fn wrong_version_is_counted() {
 #[test]
 fn unknown_id_is_counted() {
     let mut stream = raw_frame(0x03, 0x99, 0, &[1, 2, 3]);
-    stream.extend(hex(TELEMETRY_CORRECTED));
+    stream.extend(hex(TELEMETRY));
     let mut p = pi();
     assert_eq!(ids(&p.push(&stream)), [MessageId::Telemetry]);
     assert_eq!(p.stats().unknown_id, 1);
@@ -199,15 +198,15 @@ fn frame_for_the_other_direction_is_counted_as_unknown() {
     assert_eq!(p.stats().unknown_id, 1);
 
     let mut mcu = FrameParser::new(Direction::PiToMcu);
-    assert!(mcu.push(&hex(TELEMETRY_CORRECTED)).is_empty());
+    assert!(mcu.push(&hex(TELEMETRY)).is_empty());
     assert_eq!(mcu.stats().unknown_id, 1);
 }
 
 #[test]
 fn wrong_length_for_the_id_is_counted() {
-    let payload = hex(TELEMETRY_CORRECTED)[6..43].to_vec(); // 37 bytes
+    let payload = hex(TELEMETRY)[6..43].to_vec(); // 37 bytes
     let mut stream = raw_frame(0x03, 0x01, 0, &payload);
-    stream.extend(hex(TELEMETRY_CORRECTED));
+    stream.extend(hex(TELEMETRY));
     let mut p = pi();
     assert_eq!(ids(&p.push(&stream)), [MessageId::Telemetry]);
     assert_eq!(p.stats().length_errors, 1);
@@ -234,7 +233,7 @@ fn random_noise_never_panics_and_the_buffer_stays_bounded() {
         assert!(p.buffered() < protocol::frame::MAX_FRAME_LEN);
     }
     // A valid frame after the noise is still found.
-    let frames = p.push(&[hex(TELEMETRY_CORRECTED), hex(TELEMETRY_CORRECTED)].concat());
+    let frames = p.push(&[hex(TELEMETRY), hex(TELEMETRY)].concat());
     assert!(!frames.is_empty());
     assert_eq!(frames.last().unwrap().id, MessageId::Telemetry);
 }

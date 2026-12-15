@@ -70,8 +70,7 @@ fn encodes_reference_heartbeat() {
 #[test]
 fn encodes_reference_telemetry_and_config() {
     for (id, text) in [
-        (MessageId::Telemetry, TELEMETRY_PUBLISHED),
-        (MessageId::Telemetry, TELEMETRY_CORRECTED),
+        (MessageId::Telemetry, TELEMETRY),
         (MessageId::Config, CONFIG),
     ] {
         let frame = hex(text);

@@ -4,16 +4,23 @@
 //! a crash left open, read the open faults and the last firmware, start
 //! `db_writer`, log `STARTUP` and `LOG_GAP` (DD-30), open the MCU UART and
 //! run the core until SIGTERM or Ctrl-C, then shut down cleanly.
+//! `clock_manager` runs beside it and logs each change of the clock
+//! state (DD-79) to stderr, the journal.
 //!
 //! ```text
-//! bess-core [--db PATH] [--serial DEVICE]
+//! bess-core [--db PATH] [--serial DEVICE] [--backup-dir DIR] [--backup-usb DIR]
 //! ```
 //!
-//! Defaults: `/var/lib/bess/bess.db` and `/dev/ttyAMA0` (DD-88).
+//! Defaults: `/var/lib/bess/bess.db`, `/dev/ttyAMA0` (DD-88) and
+//! `/var/lib/bess/backup`; no USB stick unless `--backup-usb` names its
+//! mount point (DD-48, DD-108). These move to the TOML file of DD-24 when
+//! it comes.
 
-use bess_core::db::{CoreKey, Store};
+use bess_core::backup::BackupSettings;
+use bess_core::clock::{ClockState, ClockStatus};
+use bess_core::db::Store;
 use bess_core::runtime::{self, Core, interim_clock, link_pair, startup_events};
-use bess_core::wallclock::parse_utc_text;
+use bess_core::tasks::clock as clock_manager;
 use bess_core::writer::{self, DEFAULT_SOFT_LIMIT_BYTES, DbCommand, WriterSettings};
 use jiff::tz::TimeZone;
 use std::path::PathBuf;
@@ -22,16 +29,23 @@ use std::sync::Arc;
 
 const DEFAULT_DB: &str = "/var/lib/bess/bess.db";
 const DEFAULT_SERIAL: &str = "/dev/ttyAMA0";
+const DEFAULT_BACKUP_DIR: &str = "/var/lib/bess/backup";
+const USAGE: &str =
+    "usage: bess-core [--db PATH] [--serial DEVICE] [--backup-dir DIR] [--backup-usb DIR]";
 
 struct Args {
     db: PathBuf,
     serial: PathBuf,
+    backup_dir: PathBuf,
+    backup_usb: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
         db: PathBuf::from(DEFAULT_DB),
         serial: PathBuf::from(DEFAULT_SERIAL),
+        backup_dir: PathBuf::from(DEFAULT_BACKUP_DIR),
+        backup_usb: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -39,8 +53,10 @@ fn parse_args() -> Result<Args, String> {
         match arg.as_str() {
             "--db" => args.db = PathBuf::from(value()?),
             "--serial" => args.serial = PathBuf::from(value()?),
+            "--backup-dir" => args.backup_dir = PathBuf::from(value()?),
+            "--backup-usb" => args.backup_usb = Some(PathBuf::from(value()?)),
             "--help" | "-h" => {
-                return Err("usage: bess-core [--db PATH] [--serial DEVICE]".into());
+                return Err(USAGE.into());
             }
             other => return Err(format!("unknown argument {other}")),
         }
@@ -63,26 +79,13 @@ fn start() -> Result<(), String> {
     let tz = TimeZone::system();
 
     let mut store = Store::open(&args.db).map_err(|e| format!("{}: {e}", args.db.display()))?;
-    let stale = store
-        .complete_stale_snapshots()
-        .map_err(|e| e.to_string())?;
-    if stale > 0 {
-        eprintln!("bess-core: {stale} snapshot(s) left open by the last run marked complete");
+    let startup = runtime::prepare_store(&mut store).map_err(|e| e.to_string())?;
+    if startup.stale_snapshots > 0 {
+        eprintln!(
+            "bess-core: {} snapshot(s) left open by the last run marked complete",
+            startup.stale_snapshots
+        );
     }
-    let open_faults = store.open_fault_codes().map_err(|e| e.to_string())?;
-    let last_firmware = store
-        .latest_accepted_config()
-        .map_err(|e| e.to_string())?
-        .map(|c| c.firmware);
-    let last_alive = store
-        .core_state(CoreKey::LastAliveTs)
-        .map_err(|e| e.to_string())?
-        .and_then(|t| parse_utc_text(&t));
-    let clean = store
-        .last_system_type()
-        .map_err(|e| e.to_string())?
-        .as_deref()
-        == Some("SHUTDOWN");
 
     let (db, writer) = writer::spawn(
         store,
@@ -95,7 +98,7 @@ fn start() -> Result<(), String> {
     // Without a valid clock these are not logged yet (the DD-31 queue is
     // still to do).
     if let Some(now) = interim_clock() {
-        for event in startup_events(now, last_alive, clean) {
+        for event in startup_events(now, startup.last_alive, startup.clean) {
             let _ = db.send(DbCommand::Event(event));
         }
     }
@@ -106,14 +109,26 @@ fn start() -> Result<(), String> {
     runtime::spawn_reader(reader_port, end.from_mcu).map_err(|e| e.to_string())?;
     let tx_thread = runtime::spawn_writer(port, end.to_mcu).map_err(|e| e.to_string())?;
 
-    let core = Core::new(tz, open_faults, last_firmware);
+    let backups = BackupSettings {
+        db: args.db.clone(),
+        sd_dir: args.backup_dir.clone(),
+        usb: args.backup_usb.clone(),
+    };
+    let core = Core::new(tz, startup.open_faults, startup.last_firmware)
+        .with_backups(backups, startup.last_backup);
     // `api_server` will hold the live state receiver (DD-14).
     let _live = core.live();
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let summary = rt.block_on(core.run(link, db.clone(), Arc::new(interim_clock), stop_signal()));
+    let summary = rt.block_on(async {
+        tokio::spawn(log_clock(clock_manager::spawn(Arc::new(
+            bess_core::clock::read,
+        ))));
+        core.run(link, db.clone(), Arc::new(interim_clock), stop_signal())
+            .await
+    });
     eprintln!(
         "bess-core: stopped; link {}, {} frames lost, parser {:?}",
         summary.link, summary.frames_lost, summary.parser
@@ -138,6 +153,18 @@ fn open_port(path: &std::path::Path) -> Result<std::fs::File, String> {
         "{}: the MCU UART is only supported on the Pi (Linux); use the tests or bess-display for a simulated MCU",
         path.display()
     ))
+}
+
+/// Logs each change of the clock state until the core stops.
+async fn log_clock(mut status: tokio::sync::watch::Receiver<ClockStatus>) {
+    let mut last: Option<ClockState> = None;
+    while status.changed().await.is_ok() {
+        let state = status.borrow_and_update().state;
+        if last != Some(state) {
+            eprintln!("bess-core: clock {state}");
+            last = Some(state);
+        }
+    }
 }
 
 /// SIGTERM (systemd stop) or Ctrl-C.

@@ -1,0 +1,15 @@
+# A gap of more than 2 min after the last sign of life is a power loss, a
+# shorter one a crash (DD-30). Takes a little over 2 minutes.
+scenario Power loss: a long gap after a kill is logged as a power loss
+covers S10.17
+
+core start
+mcu boot
+telemetry on
+expect heartbeat accepted within 5s
+wait 2s                                 # last_alive_ts written
+core kill
+wait 125s
+core start
+expect event LOG_GAP detail "power loss:" count 1 within 5s
+expect heartbeat accepted within 8s

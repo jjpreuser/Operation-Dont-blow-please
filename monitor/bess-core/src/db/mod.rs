@@ -13,15 +13,21 @@
 //! module is what it calls.
 
 mod aggregates;
+mod backup;
+pub use backup::BackupStatus;
 mod config;
 mod events;
+mod history;
+pub use history::StoredCounts;
 mod maintenance;
 mod schema;
 mod snapshots;
 
 pub use config::capacity_ah;
 pub(crate) use events::state_text;
-pub use events::{EventKind, EventSeverity, EventSource, FrameValues, NewEvent, SystemType};
+pub use events::{
+    EventKind, EventLog, EventSeverity, EventSource, FrameValues, NewEvent, StoredEvent, SystemType,
+};
 pub use maintenance::DailyReport;
 pub use schema::SCHEMA_VERSION;
 
@@ -66,6 +72,13 @@ pub enum StoreError {
     },
     /// A date at the very edge of the supported range.
     Time(jiff::Error),
+    /// A stored time that does not read back as a timestamp (DD-06).
+    BadTimestamp(String),
+    /// A stored value outside what the schema allows, for example an
+    /// event kind this build does not know.
+    BadValue(String),
+    /// Writing an export failed (for example the download was cancelled).
+    Io(std::io::Error),
 }
 
 impl fmt::Display for StoreError {
@@ -80,6 +93,9 @@ impl fmt::Display for StoreError {
                 write!(f, "database schema version {found}, expected {expected}")
             }
             StoreError::Time(e) => write!(f, "time: {e}"),
+            StoreError::BadTimestamp(text) => write!(f, "stored time {text:?} is not a timestamp"),
+            StoreError::BadValue(what) => write!(f, "unexpected stored value: {what}"),
+            StoreError::Io(e) => write!(f, "write: {e}"),
         }
     }
 }
@@ -89,8 +105,18 @@ impl std::error::Error for StoreError {
         match self {
             StoreError::Sqlite(e) => Some(e),
             StoreError::Time(e) => Some(e),
-            StoreError::SchemaTooNew { .. } | StoreError::SchemaMismatch { .. } => None,
+            StoreError::Io(e) => Some(e),
+            StoreError::SchemaTooNew { .. }
+            | StoreError::SchemaMismatch { .. }
+            | StoreError::BadTimestamp(_)
+            | StoreError::BadValue(_) => None,
         }
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(e: std::io::Error) -> StoreError {
+        StoreError::Io(e)
     }
 }
 
@@ -119,7 +145,10 @@ pub enum CoreKey {
     CommErrorTotal,
     FramesLostTotal,
     SohRestPoint,
+    /// The last successful backup (DD-48).
     LastBackupTs,
+    /// Where the last successful backup went (DD-108).
+    LastBackupTarget,
     /// The fan switched off for E12 (DD-85).
     FanOff,
 }
@@ -136,6 +165,7 @@ impl CoreKey {
             CoreKey::FramesLostTotal => "frames_lost_total",
             CoreKey::SohRestPoint => "soh_rest_point",
             CoreKey::LastBackupTs => "last_backup_ts",
+            CoreKey::LastBackupTarget => "last_backup_target",
             CoreKey::FanOff => "fan_off",
         }
     }
