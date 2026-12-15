@@ -34,7 +34,7 @@ The `mcu-sim run` options behind the script:
 - `--out DIR`: where the result folders go. The default is `target/l3`.
 - `--parallel`: run all the scenarios at the same time.
 
-The full run takes about three minutes in parallel. Most of that is the snapshot and power-loss scenarios, which have to wait out real minutes.
+The full run takes about three minutes in parallel. Most of that is the snapshot, start-up fault and power-loss scenarios, which have to wait out real minutes.
 
 ### In WSL on a Windows PC
 
@@ -108,6 +108,7 @@ Every check except `no event`, `silent` and `integrity` waits for its condition.
 | `expect event <name> [options]` | At least one stored event matches, or exactly `count n`. |
 | `expect no event <name> [options]` | No stored event matches (checked once). |
 | `expect snapshot E<nn> before <d> after <d>` | The newest snapshot of that fault has 1 s rows from `before` ahead of the raise to `after` past it. |
+| `expect snapshot E<nn> before at most <d> after <d>` | The same, but its first row is at most `before` ahead of the raise: all that a ring buffer filled since start-up holds. |
 | `expect integrity` | `PRAGMA integrity_check` passes on the core's database. |
 | `expect log "<text>"` | The core's stderr contains the text. |
 
@@ -151,6 +152,7 @@ If a core still runs at the end, it is stopped with SIGTERM. A scenario also fai
 | `06-restart.l3` | S10.17, S9.10, S10.1 | A clean stop writes SHUTDOWN and the next start logs a `clean` gap. A kill logs a `crash` gap without SHUTDOWN. The database passes `integrity_check` after both. A fault that cleared while the core was down is closed at start-up. |
 | `07-power-loss.l3` | S10.17 | More than 2 min since the last sign of life is logged as `power loss`. |
 | `08-bad-frames.l3` | S5.9, S5.8, S9.11 | Line noise and CRC errors keep the link up, count the lost frames, and show in the parser counters. |
+| `09-start-up-fault.l3` | S10.6, S10.2 | A fault 8 s after the link comes up gets a snapshot with only those seconds before it and the full 60 s after. After a core restart the ring buffer starts empty again: a fault soon after has no rows from the run before. |
 
 ## What L3 does not check yet
 

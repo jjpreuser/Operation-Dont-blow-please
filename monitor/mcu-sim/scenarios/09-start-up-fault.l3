@@ -1,0 +1,35 @@
+# A fault just after start-up: the snapshot takes all the ring buffer has,
+# only the seconds since the link came up, and still the full 60 s after
+# (D3 §4, DD-07). After a core restart the ring buffer starts empty again:
+# it lives in RAM only (DD-04), so the snapshot cannot reach into the run
+# before.
+scenario Start-up fault: a short part before, the full 60 s after
+covers S10.6 S10.2
+
+core start
+mcu boot
+set state discharging
+set current -5
+telemetry on
+expect heartbeat accepted within 5s
+
+wait 8s                                 # a few samples in the ring buffer
+fault on E05
+expect event E05 open snapshot within 2s
+expect snapshot E05 before 5s after 55s within 75s
+expect snapshot E05 before at most 15s after 55s
+
+fault off E05
+expect event E05 cleared within 1s
+
+# The core restarts while the MCU keeps running. The run before left
+# about 80 s of samples, none of which may come back.
+core stop
+core start
+expect heartbeat accepted within 8s
+
+wait 8s
+fault on E07
+expect event E07 open snapshot within 2s
+expect snapshot E07 before 5s after 0s
+expect snapshot E07 before at most 15s after 0s
