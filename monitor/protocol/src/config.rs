@@ -37,10 +37,10 @@ pub const CHEMISTRY_LFP: u8 = 1;
 pub const SERIES_GROUPS: u8 = 4;
 /// Cells per group of this build (4S3P).
 pub const PARALLEL_CELLS: u8 = 3;
-/// NTCs that must be fitted. Expo 3 build (DD-109, branch `expo/expo-3`):
+/// NTCs that must be fitted. Expo 3 build (DD-109, DD-112):
 /// only NTC1 (bit 0), because the NUCLEO-G071RB has one physical NTC and its
-/// CONFIG sends `ntc_present_mask` 0x01. The production rule (`development`)
-/// is NTC1–3, 0b0111; NTC4 is always optional.
+/// CONFIG sends `ntc_present_mask` 0x01. The production rule (DD-67, back
+/// once the PCB has them) is NTC1–3, 0b0111; NTC4 is always optional.
 pub const REQUIRED_NTC_MASK: u8 = 0b0001;
 /// Fewest and most active points in a fan table.
 pub const MIN_POINTS: u8 = 2;

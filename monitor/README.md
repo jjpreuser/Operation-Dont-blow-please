@@ -111,11 +111,12 @@ valid frame decoded, what the parser rejected, sequence jumps, silences of
 3 s and TELEMETRY intervals outside 1 s ± 10 %, then the totals on Ctrl-C.
 Stop `bess-core` first.
 
-## Expo 3 build (branch `expo/expo-3`)
+## Running on the Pi with the MCU (Expo 3)
 
-This branch is the Pi app for Expo 3 (DD-109): the NUCLEO-G071RB with
-simulated AFE data and one physical NTC. It is not merged into `development`.
-It differs from `development` in these ways:
+The Expo 3 build (DD-109) runs the app on the NUCLEO-G071RB with simulated AFE
+data and one physical NTC. It was written on the `expo/` branches and is part
+of `development` since 2026-12-15 (DD-112). Where it differs from the
+production rules:
 
 - CONFIG validation needs only NTC1 in `ntc_present_mask`, so the NUCLEO's
   CONFIG with mask 0x01 is accepted (production needs NTC1–3). NTC2–4 show

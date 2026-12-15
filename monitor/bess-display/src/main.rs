@@ -14,7 +14,7 @@
 //!              [--fallback-config] [--fan-i2c DEVICE [--fan-i2c DEVICE]]
 //! ```
 //!
-//! Expo 3 build (DD-109, branch `expo/expo-3`): `--serial DEVICE` runs the
+//! Expo 3 build (DD-109, DD-112): `--serial DEVICE` runs the
 //! core on the real MCU UART (for example `/dev/ttyAMA0` on the Pi, Linux
 //! only) instead of the demo MCU, without the demo panel; `--demo` marks
 //! every page "Demo – simulated values", for the NUCLEO's simulated AFE data;

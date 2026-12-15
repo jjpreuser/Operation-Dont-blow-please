@@ -1,12 +1,12 @@
 //! The EMC2101 fan controller output (docs/design/fan-hardware.md §2;
 //! DD-56, DD-57).
 //!
-//! Expo 3 build (DD-109, branch `expo/expo-3`): one fan on one EMC2101,
-//! with its tach on the breakout's fan header (the chip's ALERT/TACH pin,
-//! not a Pi GPIO as DD-58 plans for production); no E12 and no dead-fan
-//! rule. The register logic works on a [`Bus`], so it runs in `cargo test`
-//! against a simulated chip; `open` gives the Linux `/dev/i2c-N` bus (Linux
-//! only).
+//! Expo 3 build (DD-109, on `development` since DD-112): one EMC2101 per
+//! fan (up to two), each with its tach on the breakout's fan header (the
+//! chip's ALERT/TACH pin, not a Pi GPIO as DD-58 plans for production); the
+//! dead-fan rule is in [`crate::deadfan`]. The register logic works on a
+//! [`Bus`], so it runs in `cargo test` against a simulated chip; `open` gives
+//! the Linux `/dev/i2c-N` bus (Linux only).
 //!
 //! - [`Emc2101::set_duty`] initialises the chip on its first write: it checks
 //!   the product and maker IDs, bypasses spin-up and sets PWM ≈ 5.8 kHz with
