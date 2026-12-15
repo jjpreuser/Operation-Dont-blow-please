@@ -34,4 +34,4 @@ Built 2026-11-25 (Jelle: the export must split into columns in his Dutch-locale 
 
 ## 3. Still to check
 
-- English run on a TE laptop by double-click (the run above switched only the number settings on a Dutch Windows, not the whole region). Expected to pass.
+- ~~English run on a TE laptop by double-click (the run above switched only the number settings on a Dutch Windows, not the whole region).~~ Passed 2026-12-15 (Jelle): one column per value, units in the header. Nothing left to check.
