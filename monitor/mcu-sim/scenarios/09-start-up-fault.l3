@@ -31,5 +31,7 @@ expect heartbeat accepted within 8s
 wait 8s
 fault on E07
 expect event E07 open snapshot within 2s
-expect snapshot E07 before 5s after 0s
-expect snapshot E07 before at most 15s after 0s
+# The raise comes on a FAULT_UPDATE, which makes no sample, so the rows
+# reach past it only with the first append, about 10 s later.
+expect snapshot E07 before 5s after 5s within 15s
+expect snapshot E07 before at most 15s after 5s
