@@ -1,6 +1,6 @@
 # D12 – CSV export: Excel locale test
 
-Status: **Tested 2026-10-29**; DD-62 agreed 2026-10-29 ([decisions.md](decisions.md)). Since 2026-11-25 the export has both formats, chosen on export: English (default) and the Dutch-locale variant (variant C). Builds on D3 ([data-lifecycle.md](data-lifecycle.md) §6): CSV with `timestamp_utc` + `time_local` and units in the column names (DD-49).
+Status: **Tested 2026-10-29, complete 2026-12-15** (English-locale double-click check passed, §3); DD-62 agreed 2026-10-29 ([decisions.md](decisions.md)). Since 2026-11-25 the export has both formats, chosen on export: English (default) and the Dutch-locale variant (variant C). Builds on D3 ([data-lifecycle.md](data-lifecycle.md) §6): CSV with `timestamp_utc` + `time_local` and units in the column names (DD-49).
 
 Requirements: S10.11 (CSV export), S10.13 (CSV opens in Excel with one column per value).
 
