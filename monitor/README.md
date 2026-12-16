@@ -184,6 +184,20 @@ cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fa
 cargo run --release -p bess-display -- --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --fan-i2c /dev/i2c-1 --fan-i2c /dev/i2c-3 --data ~/bess-expo
 ```
 
+- Admin → **Close application** (DD-113) closes the window after a
+  confirmation; the core inside the app stops cleanly (`SHUTDOWN`, as on
+  SIGTERM) and the app exits with status 0. The Pi stays on. An autostart
+  that restarts the app whenever it ends (the desktop's `lwrespawn`) would
+  bring it straight back, so the start script ends that loop on a clean exit
+  and leaves a crash to be restarted:
+
+```sh
+#!/bin/sh
+# ~/expo.sh, started by lwrespawn from ~/.config/autostart
+~/bess/monitor/target/release/bess-display --kiosk --serial /dev/ttyAMA0 --demo --fallback-config --fan-i2c /dev/i2c-3 --data ~/bess-expo
+[ $? -eq 0 ] && kill $PPID   # closed on purpose: stop lwrespawn
+```
+
 `--serial` turns the demo panel off (the demo MCU is not connected) and
 cannot be combined with `--screenshots`. `--demo` also works with the demo MCU,
 for example `--demo --screenshots DIR`. UART set-up on the Pi and the first

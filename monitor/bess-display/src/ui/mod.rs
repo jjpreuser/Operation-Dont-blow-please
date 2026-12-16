@@ -317,6 +317,11 @@ impl Screen {
             if let Some(t) = toast {
                 self.toast(t);
             }
+            // "Close application" (DD-113): the app's `on_exit` stops the
+            // core cleanly, as SIGTERM does.
+            if self.admin.take_quit() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
         self.show_toast(ui, rect);
         // The backlight: darker as the brightness goes down (no dimming of

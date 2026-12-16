@@ -7,7 +7,9 @@
 //! (D14 §5), which is not written yet. Until then this preview keeps the
 //! PIN in memory (first PIN 0000, DD-105) and the actions that need the API
 //! say so instead of acting. "Export CSV to USB" works: it writes to the
-//! preview's exports folder, which stands in for the stick.
+//! preview's exports folder, which stands in for the stick. "Close
+//! application" works too (DD-113): it closes the window, and the app stops
+//! the core as SIGTERM does.
 
 #![expect(
     clippy::many_single_char_names,
@@ -39,6 +41,8 @@ enum Action {
     FaultReset,
     SohReset,
     Shutdown,
+    /// Closes the app; the Pi stays on (DD-113).
+    Close,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +73,8 @@ pub struct State {
     pub open: bool,
     pub service: bool,
     modal: Option<Modal>,
+    /// "Close application" was confirmed; the screen closes the window.
+    quit: bool,
 }
 
 impl Default for State {
@@ -82,11 +88,26 @@ impl Default for State {
             open: false,
             service: false,
             modal: None,
+            quit: false,
         }
     }
 }
 
 impl State {
+    /// Whether "Close application" was confirmed since the last call.
+    pub fn take_quit(&mut self) -> bool {
+        std::mem::take(&mut self.quit)
+    }
+
+    /// A confirmed action: closes the dialog; Close also asks the screen
+    /// to close the window.
+    fn confirmed(&mut self, action: Action) {
+        self.modal = None;
+        if action == Action::Close {
+            self.quit = true;
+        }
+    }
+
     /// Ends the session; returns whether one was open.
     pub fn close(&mut self) -> bool {
         let was = self.open;
@@ -373,6 +394,17 @@ pub fn show(
         "shutdown",
     ) {
         st.modal = Some(Modal::Confirm(Action::Shutdown));
+    }
+    if row(
+        k,
+        &mut y,
+        origin.x,
+        "Close application",
+        Btn::Normal,
+        "monitor stops; Pi and BMS keep running",
+        "close-app",
+    ) {
+        st.modal = Some(Modal::Confirm(Action::Close));
     }
     let left_h = y - origin.y;
 
@@ -769,6 +801,14 @@ fn confirm(
             Btn::Danger,
             "Preview: the Pi is not shut down (the power-off, DD-78, comes with api_server)",
         ),
+        Action::Close => (
+            "Close application",
+            "The monitor stops cleanly and the window closes. The Pi stays on, and the BMS keeps running and keeps the battery safe.".to_owned(),
+            "The fans keep their last speed until the monitor starts again (100 % on exit, DD-59, is not built yet).",
+            "Close",
+            Btn::Danger,
+            "Closing the monitor",
+        ),
     };
     let w = 760.0;
     let body_h = k
@@ -811,7 +851,7 @@ fn confirm(
         st.modal = None;
     }
     if ok {
-        st.modal = None;
+        st.confirmed(action);
         *toast = Some(result.to_owned());
     }
 }
@@ -988,4 +1028,36 @@ fn export_dialog(
         return;
     }
     st.modal = Some(Modal::Export { span, tier, dutch });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, Modal, State};
+
+    #[test]
+    fn confirming_close_asks_once_to_close_the_window() {
+        let mut st = State::default();
+        assert!(!st.take_quit(), "nothing asked at start");
+        st = State {
+            modal: Some(Modal::Confirm(Action::Close)),
+            ..st
+        };
+        st.confirmed(Action::Close);
+        assert_eq!(st.modal, None, "the dialog closes");
+        assert!(st.take_quit());
+        assert!(!st.take_quit(), "taken once");
+    }
+
+    #[test]
+    fn the_other_actions_do_not_close_the_window() {
+        for action in [Action::FaultReset, Action::SohReset, Action::Shutdown] {
+            let mut st = State {
+                modal: Some(Modal::Confirm(action)),
+                ..State::default()
+            };
+            st.confirmed(action);
+            assert_eq!(st.modal, None);
+            assert!(!st.take_quit(), "{action:?}");
+        }
+    }
 }
