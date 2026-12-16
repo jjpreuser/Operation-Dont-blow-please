@@ -143,6 +143,50 @@ To run with the chosen fans before the M5 thermal tests (results go into this do
 7. Spin-up times for D13 can be taken in the same session.
 8. Two controllers (DD-84, DD-86): both EMC2101s found on their buses; fan 1 at 0 % → it stops (DD-61) and fan 2 reaches the 100 % speed; same the other way round; `bess-core` stopped and Pi powered off → both fans at 100 %.
 
+### 6.1 Results, 2026-12-16 (one fan)
+
+Set-up: the bench Pi 4, one **Arctic P14 Pro PST CO** (140 mm, 12 V 4-wire PWM; datasheet 400–2500 rpm, 0 rpm below 5 % PWM) on one Adafruit EMC2101 breakout, the fan on its own 12 V supply with its ground joined to the Pi's (pin 20), the Pi on its own USB-C supply. The speed was read from the EMC2101's own TACH input (as the `development` code does), not from the DD-58 GPIOs. The duty was set straight in the registers with the DD-57 values (5.8 kHz, 62 steps, spin-up off) for steps 2, 6 and 7, and by the core on `development` (2b522a7) against `mcu-sim serve` (NTC1 at 30.0 °C → battery curve 30 %) for steps 4 and 5. No multimeter, scope or handheld tachometer was used.
+
+**RPM against duty** (each step held 8 s, then 10 readings over 2 s; sweep up and back down):
+
+| Duty asked | 0–5 % | 6 % | 8 % | 10 % | 15 % | 20 % | 30 % | 40 % | 50 % | 60 % | 70 % | 80 % | 90 % | 100 % |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Setting / 62 (actual %) | 0–3 (≤ 4.8 %) | 4 (6.5 %) | 5 (8.1 %) | 6 (9.7 %) | 9 (14.5 %) | 12 (19.4 %) | 19 (30.6 %) | 25 (40.3 %) | 31 (50.0 %) | 37 (59.7 %) | 43 (69.4 %) | 50 (80.6 %) | 56 (90.3 %) | 62 (100 %) |
+| rpm, up | 0 | 712 | 546 | 526 | 633 | 740 | 987 | 1203 | 1420 | 1634 | 1852 | 2099 | 2317 | 2405 |
+| rpm, down | 0 | 514 | 514 | 526 | 635 | 744 | 990 | 1204 | 1420 | 1632 | 1849 | 2098 | 2317 | 2406 |
+
+| Step | Result |
+|---|---|
+| 1. PWM line levels, V_OL | Not measured (no meter). |
+| 2. 5.8 kHz | **Pass on RPM:** monotonic from 10 % to 100 % (about 21.7 rpm per %), up and down within 4 rpm; spread of one reading ± 4 rpm at 100 %. Below 10 % the fan holds its own minimum (≈ 515–545 rpm) and kicks to 712 rpm when it starts. 2405 rpm at 100 % is 4 % under the datasheet's 2500. Hum: not yet noted. |
+| 3. Fail-safe | **Partly:** with the core driving 30 % (988 rpm), pulling the breakout's I2C cable (so the EMC2101 lost its 3.3 V) sent the fan to 2399 rpm within 10 s: the fan's own pull-up gave 100 % (DD-56). Pi powered off, PWM wire pulled and the thermostat: not done. See also "damage" below. |
+| 4. Core stopped at 30 % | **Fail, as expected:** after `kill -9` and after SIGTERM the setting stayed 19/62 and the fan at 988–990 rpm for the 10 s watched. The 100 % write on exit and `bess-fan-failsafe` (DD-59) are not built yet. |
+| 5. Tach and E12 | Tach against a handheld tachometer: not done. **E12 pass:** with the core at 30 %, the fan's 12 V pulled: first 0 rpm reading at 11:28:57.6, both fans at 100 % (setting 62) at 11:29:03.6, i.e. 6.0 s = `fan_fault_ms` (5 s) + the 1 s read period. Losing the controller instead gave E12 "controller not answering" 5 s after the first failed write. After a new breakout was plugged in, the core initialised it by itself and logged "fan 1 turns again, E12 cleared". |
+| 6. Duty 0 % | **Pass (DD-61):** 0 rpm at settings 0–3 (≤ 4.8 %), as the datasheet's "0 rpm below 5 %". |
+| 7. Spin-up (D13) | See below. |
+| 8. Two controllers | Not done (one fan). |
+
+**Spin-up** (100 ms readings after one write; t90 = 90 % of the way to the final speed):
+
+| Step | First tach reading | t90 | Note |
+|---|---|---|---|
+| 0 → 30 % | 1.9 s | 4.9 s | overshoots to 1234 rpm at 7.6 s; still 1034 rpm (final 990) at 12 s |
+| 0 → 50 % | 1.2 s | 6.7 s | overshoots to 1637 rpm at 9.2 s |
+| 0 → 100 % | 1.6 s | 10.5 s | 2288 rpm at 12 s, still rising |
+| 30 → 100 % | – | 3.0 s | |
+| 100 → 30 % | – | 1.5 s | undershoots to 617 rpm at 3.2 s, settles at 983 |
+| 100 → 0 % | – | 0.8 s | the tach reads 0 after 0.8 s while the rotor still coasts |
+
+From standstill the tach reads within 2 s, so `fan_fault_ms` (5 s) gives no false E12 at start ([fan-control.md](fan-control.md) §5). The slow settling (over 10 s) matters for any check against the expected speed (DD-54, S6.6): that check must wait until the speed has settled, not just 5 s.
+
+**Damage during the session:**
+
+- Pulling the I2C cable while the fan was powered left **GPIO23 (SCL6) of the bench Pi held low**, also with nothing connected (the second pin to fail this way on this Pi after GPIO3). The breakout was then moved to I2C-3 (GPIO4/5, pins 1/9/7/29).
+- Plugging the fan's 12 V back in **crashed the Pi** (own supply) and **damaged that breakout**: it no longer answered, and it held the PWM line low, so the fan stood still with 12 V present. Without the breakout the fan ran at full speed. A new breakout fixed it.
+- Likely cause, not proven: while a connector makes or breaks, the fan's ground is not yet or no longer joined to the Pi's, so fan current finds a path through the PWM, tach and I2C lines. Consequences for the design: a damaged EMC2101 can hold PWM low and defeat the pull-up fail-safe, so the thermostat in the PWM line (DD-56, S6.7) is needed for this case; the wiring should keep the fan ground joined before any signal (ground on its own fixed wire, no connector that can break ground alone). Until then: power off before plugging or unplugging I2C, fan or 12 V wires.
+
+Still to do: steps 1, 3 (Pi off, PWM wire, thermostat), the handheld tachometer of 5, 8, the hum check of 2, and step 4 again once DD-59 is built.
+
 ## 7. Decisions
 
 Proposed 2026-10-29; DD-57 and DD-58 agreed 2026-10-29. See [decisions.md](decisions.md):

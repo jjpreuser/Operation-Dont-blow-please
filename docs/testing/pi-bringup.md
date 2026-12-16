@@ -1,6 +1,6 @@
 # Pi 4 bring-up: MCU UART and touchscreen
 
-Status: **Draft 2026-12-01**, nothing run on the real Pi yet. Fill in section 6 as the checks are done.
+Status: **Draft 2026-12-01**; the build ran on the bench Pi 4 on 2026-12-16, the other checks not yet. Fill in section 6 as the checks are done.
 
 The first steps on the real Raspberry Pi 4, before `bess-core` runs as a service (D5). Two checks share the same Pi:
 
@@ -123,7 +123,7 @@ If (a) to (d) pass, DD-87 (egui/eframe in cage) can be agreed. If they cannot be
 
 | Date | Check | Result | Notes (OS version, packages, settings) |
 |---|---|---|---|
-| | Build (section 1) | | |
+| 2026-12-16 | Build (section 1) | Pass | Bench Pi 4 Model B 4 GB, Raspberry Pi OS trixie 64-bit with desktop, Rust 1.98.1 from `rust-toolchain.toml`; `development` 2b522a7: `bess-core`, `uart-probe`, `bess-display` and `mcu-sim` built with `--release --locked` (rebuild over an earlier build). UART set-up of section 2 already on the card; `uart-probe` heard nothing (no MCU connected that day). |
 | | Loopback (section 2) | | |
 | | Dummy data every second | | |
 | | Framing, sequence, CRC | | |
