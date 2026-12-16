@@ -1,6 +1,6 @@
 # Pi 4 bring-up: MCU UART and touchscreen
 
-Status: **Draft 2026-12-01**; the build ran on the bench Pi 4 on 2026-12-16, the other checks not yet. Fill in section 6 as the checks are done.
+Status: **Draft 2026-12-01**; on the bench Pi 4 on 2026-12-16 the build and the touchscreen checks (a) to (d) passed, under the labwc desktop of the Expo set-up, not yet under cage; the UART checks wait for the MCU. Fill in section 6 as the checks are done.
 
 The first steps on the real Raspberry Pi 4, before `bess-core` runs as a service (D5). Two checks share the same Pi:
 
@@ -117,6 +117,8 @@ cage -- ./target/release/bess-display --kiosk
 
   (`0 -1 1 1 0 0` for 90°, `0 1 0 -1 0 1` for 270°), then reboot. Write down which combination works: it goes into DD-105.
 
+**Under the Raspberry Pi OS desktop (labwc)**, as the Expo Pi runs it (`monitor/README.md`): labwc already turns DSI-1 by 90° and maps the touchscreen to it (`mapToOutput="DSI-1"`), so no calibration matrix is needed. It also sets `mouseEmulation="yes"` for the Touch Display 2, so the app sees a mouse instead of touch. Taps work the same, but egui's default only scrolls on a drag after a real touch event, so the long pages (Faults, System) did not scroll; the page scroll area now always scrolls on a drag (bench 2026-12-16, branch `monitor/touch-drag-scroll`).
+
 If (a) to (d) pass, DD-87 (egui/eframe in cage) can be agreed. If they cannot be made to pass, the fallback is own drawing on the screen (trade-off T2), which is weeks more work.
 
 ## 6. Results
@@ -129,7 +131,7 @@ If (a) to (d) pass, DD-87 (egui/eframe in cage) can be agreed. If they cannot be
 | | Framing, sequence, CRC | | |
 | | NTC values | | |
 | | 1 h run and cable pulls | | |
-| | (a) Touch under cage | | |
-| | (b) Hardware rendering | | |
-| | (c) Time to screen | | |
-| | (d) Landscape and touch | | |
+| 2026-12-16 | (a) Touch under cage | Pass under labwc; cage not tested | Touch Display 2 (Goodix GT911, DSI-1 720 × 1280) under the labwc desktop, `bess-display --kiosk --serial /dev/ttyAMA0 --demo --fallback-config` started by `~/expo.sh` (`monitor/README.md`). Every tap on the six pages, the Graphs ranges and the PIN keypad landed under the finger. Drag-to-scroll on Faults and System failed at first (labwc `mouseEmulation="yes"`, section 5) and passed after the fix (branch `monitor/touch-drag-scroll`, ad9f724); taps still work. "Close application" (DD-113) closed the app with exit status 0 and `~/expo.sh` did not restart it. |
+| 2026-12-16 | (b) Hardware rendering | Pass | 0 `llvmpipe` threads; Mesa `libgallium` 26.2.8 with EGL (eframe `glow`). CPU over 4 min while tapping through every page and 30 s on Graphs: the app 2 % of one core, at most 6 % while changing pages; the whole Pi at most 3.4 % busy; RSS 82 to 84 MB of 3.8 GB; SoC 39 to 42 °C, `throttled=0x0`, ARM 1.8 GHz. |
+| 2026-12-16 | (c) Time to screen | Pass (1 of 10 cold starts) | Clean shutdown, then USB-C in with a stopwatch: first picture (boot screen) at 17.3 s, Overview at **44.4 s** (limit 60 s, S7.4). Log: kernel 3.0 s + userspace 26.8 s; lightdm at 22.3 s, labwc 23.0 s, `bess-display` started 27.9 s after the kernel. Desktop autologin with an autostart entry, not the console autologin of this section. Slowest units: NetworkManager 9.8 s (on the path to `graphical.target`), NetworkManager-wait-online 6.9 s, cloud-init 3.8 s: room to gain if needed. Still to do: 9 more cold starts. |
+| 2026-12-16 | (d) Landscape and touch | Pass under labwc | labwc output transform 90 on DSI-1 (the picture the right way up for the bench mounting) and `<touch deviceName="10-005d Goodix Capacitive TouchScreen" mapToOutput="DSI-1" mouseEmulation="yes"/>` in `~/.config/labwc/rc.xml`: touch turns with the picture, no udev calibration matrix. Under cage still to check. |
