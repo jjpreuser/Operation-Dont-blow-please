@@ -75,7 +75,7 @@ The screen follows the D14 mockup (`docs/design/mockups/screen-layout.html`)
 with the core's real data: the live state, the ring buffer and the database
 (graphs, fault log, event log, usage totals). What the core does not have yet
 says so on the page (D14 §4): SoH and fan speeds. The link
-counters, the clock status (chrony and the RTC, which a PC has neither of,
+counters, the clock status (the NTP client, chrony or timesyncd, and the RTC, which a PC has neither of,
 so it says "not valid" there) and the IP addresses are real (DD-107). Admin opens with PIN 0000 (DD-105);
 the PIN, the session and the actions belong to `api_server`, so until then the
 PIN lives in memory and the actions that need the API say so instead of acting.

@@ -1,8 +1,9 @@
 //! The `clock_manager` task (docs/design/architecture.md §2,
 //! lifecycle.md §4; DD-31, DD-79, DD-107).
 //!
-//! Looks at chrony and the RTC at start and then every [`CHECK_EVERY`],
-//! on a blocking thread (`chronyc` is a separate program), and publishes
+//! Looks at the NTP client (chrony, else timesyncd) and the RTC at start
+//! and then every [`CHECK_EVERY`], on a blocking thread (`chronyc` is a
+//! separate program), and publishes
 //! the [`ClockStatus`] on a `watch` for System and Service. It runs beside
 //! the core, not inside [`crate::runtime::Core::run`]: the core's wall
 //! clock will come from it once it gates the timestamps (DD-11), and the
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 
-/// How often chrony and the RTC are read.
+/// How often the NTP client and the RTC are read.
 pub const CHECK_EVERY: Duration = Duration::from_secs(10);
 
 /// Reads the sources; blocking ([`crate::clock::read`] on the Pi, a fixed
@@ -77,7 +78,7 @@ mod tests {
         let reader: Reader = {
             let rtc = rtc.clone();
             Arc::new(move || ClockReading {
-                chrony: None,
+                ntp: None,
                 rtc: *rtc.lock().unwrap(),
             })
         };

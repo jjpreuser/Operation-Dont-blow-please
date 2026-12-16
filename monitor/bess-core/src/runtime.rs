@@ -93,8 +93,8 @@ pub fn link_pair() -> (Link, LinkEnd) {
     )
 }
 
-/// The clock rule until `clock_manager` reads chrony and the RTC (DD-79):
-/// the system clock counts as valid once its year is at least
+/// The clock rule until `clock_manager` gates on the NTP client and the
+/// RTC (DD-79): the system clock counts as valid once its year is at least
 /// [`BUILD_YEAR`].
 #[must_use]
 pub fn interim_clock() -> Option<Timestamp> {

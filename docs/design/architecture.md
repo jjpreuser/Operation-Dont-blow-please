@@ -1,6 +1,6 @@
 # D1 – Pi software architecture
 
-Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-40, [decisions.md](decisions.md)); **in review since 2026-10-29**: DD-70 proposed (D8 sweep: a decision in this document that had no DD), DD-71 (repository layout per S1.3) agreed and the same day proposed again with a fifth crate `bess-fan-failsafe` (DD-59), and section 2 completed with the channels other documents rely on (writers to `db_writer`, E12 to `event_detector`, fan re-enable, RESET_ACK); open points below. DD-70 and DD-71 agreed 2026-11-02. On 2026-11-02 DD-19 dropped Slint and DD-87 proposed egui in the cage compositor. Follows DD-02 (core service + display app) and DD-03 (native Rust UI). **Code** since 2026-11-24: the `bess-core` binary runs the tasks of section 2 as tokio tasks with the channels drawn there (`monitor/bess-core/src/tasks/`, one module per box, plus a `live_state` task that merges the inputs of the live state watch), with port reader and writer threads and the `db_writer` thread (DD-99, agreed 2026-11-25); `clock_manager` reads chrony and the RTC and publishes the clock status (DD-107, 2026-12-01) but does not gate the timestamps yet; `maintenance` backups, `cloud_uploader`, `api_server` and the fan output are still to do.
+Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-40, [decisions.md](decisions.md)); **in review since 2026-10-29**: DD-70 proposed (D8 sweep: a decision in this document that had no DD), DD-71 (repository layout per S1.3) agreed and the same day proposed again with a fifth crate `bess-fan-failsafe` (DD-59), and section 2 completed with the channels other documents rely on (writers to `db_writer`, E12 to `event_detector`, fan re-enable, RESET_ACK); open points below. DD-70 and DD-71 agreed 2026-11-02. On 2026-11-02 DD-19 dropped Slint and DD-87 proposed egui in the cage compositor. Follows DD-02 (core service + display app) and DD-03 (native Rust UI). **Code** since 2026-11-24: the `bess-core` binary runs the tasks of section 2 as tokio tasks with the channels drawn there (`monitor/bess-core/src/tasks/`, one module per box, plus a `live_state` task that merges the inputs of the live state watch), with port reader and writer threads and the `db_writer` thread (DD-99, agreed 2026-11-25); `clock_manager` reads the NTP client (chrony, or timesyncd since 2026-12-16) and the RTC and publishes the clock status (DD-107, 2026-12-01) but does not gate the timestamps yet; `maintenance` backups, `cloud_uploader`, `api_server` and the fan output are still to do.
 
 ## 1. Processes and external interfaces
 
@@ -49,7 +49,7 @@ flowchart TB
         UART["uart_rx\nsplit frames, CRC-16, decode (protocol crate)\nTELEMETRY, FAULT_UPDATE, CONFIG, RESET_ACK"]
         LINK["link_supervisor\nOFFLINE / WAIT_CONFIG / ONLINE (DD-27)\nvalidates CONFIG, tracks boot_counter + config_revision"]
         TX["uart_tx\nHEARTBEAT 1 s (only while link + fans alive, DD-26),\nCONFIG_REQUEST, CONFIG_ACK, FAULT_RESET"]
-        CLOCK["clock_manager\nchrony status, gates timestamps (DD-11, DD-31)"]
+        CLOCK["clock_manager\nNTP client status, gates timestamps (DD-11, DD-31)"]
     end
 
     subgraph STATE["State hub"]
@@ -162,6 +162,6 @@ Proposed 2026-11-02:
 Agreed 2026-12-01:
 
 - DD-106 Every measurement comes from the MCU over the UART; the Pi only receives the data (no analog inputs, no measurement wiring to the Pi).
-- DD-107 The status data for System and Service: `uart_rx` and `event_detector` publish the link counters on a `watch` each; `clock_manager` runs beside the core, reads chrony and the RTC every 10 s and publishes the clock status (DD-79), not yet gating the timestamps; the IP addresses are read with `if-addrs` when a page asks.
+- DD-107 The status data for System and Service: `uart_rx` and `event_detector` publish the link counters on a `watch` each; `clock_manager` runs beside the core, reads the NTP client (chrony, else timesyncd) and the RTC every 10 s and publishes the clock status (DD-79), not yet gating the timestamps; the IP addresses are read with `if-addrs` when a page asks.
 
 Open: SoH method (D9). Fan controller hardware and core-down fallback proposed in D10 ([fan-hardware.md](fan-hardware.md), DD-56 to DD-61).

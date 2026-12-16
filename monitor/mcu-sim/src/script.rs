@@ -20,6 +20,23 @@ pub struct Scenario {
 }
 
 impl Scenario {
+    /// Raises every check's wait that is shorter than `floor` to `floor`,
+    /// for a slow SD card (`run --min-within`). A check still passes as soon
+    /// as its condition holds, so only a deadline that would fail changes.
+    /// Returns how many waits were raised.
+    pub fn min_within(&mut self, floor: Duration) -> usize {
+        let mut raised = 0;
+        for line in &mut self.steps {
+            if let Step::Expect { within, .. } = &mut line.step
+                && *within < floor
+            {
+                *within = floor;
+                raised += 1;
+            }
+        }
+        raised
+    }
+
     /// Whether any step starts, stops or kills the core.
     pub fn controls_core(&self) -> bool {
         self.steps.iter().any(|l| matches!(l.step, Step::Core(_)))
@@ -759,6 +776,34 @@ mod tests {
         assert!(e.to_string().starts_with("line 3: unknown step"));
         assert!(error("expect heard \"unclosed").contains("unclosed"));
         assert!(error("telemetry maybe").contains("`on` or `off`"));
+    }
+
+    #[test]
+    fn min_within_raises_only_shorter_waits() {
+        let mut s = parse(
+            "scenario t\nexpect event E05 within 1s\nexpect event E06\n\
+             expect event STARTUP within 5s\nexpect silent 2s\nwait 1s",
+        )
+        .unwrap();
+        assert_eq!(s.min_within(Duration::from_secs(3)), 1);
+        let waits: Vec<Option<Duration>> = s
+            .steps
+            .iter()
+            .map(|l| match l.step {
+                Step::Expect { within, .. } => Some(within),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            waits,
+            [
+                Some(Duration::from_secs(3)),
+                Some(DEFAULT_WITHIN),
+                Some(Duration::from_secs(5)),
+                Some(DEFAULT_WITHIN),
+                None,
+            ]
+        );
     }
 
     #[test]

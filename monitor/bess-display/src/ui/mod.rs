@@ -162,7 +162,11 @@ impl Ctx<'_> {
         });
         match c.state {
             ClockState::NtpSynced => {
-                let source = c.reading.chrony.as_ref().map_or("", |c| c.source.as_str());
+                let source = c
+                    .reading
+                    .ntp
+                    .as_ref()
+                    .map_or_else(String::new, bess_core::clock::Ntp::source_or_client);
                 format!("NTP ({source}){since}")
             }
             ClockState::RtcValid => format!("RTC{since}"),
