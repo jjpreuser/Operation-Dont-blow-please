@@ -42,6 +42,19 @@ pub const HOME_AFTER: Duration = Duration::from_mins(5);
 /// How long a toast stays.
 const TOAST_FOR: Duration = Duration::from_millis(3500);
 
+/// The scroll area of a page: no scroll bar, a finger drag scrolls it.
+///
+/// Drag-to-scroll is on always, not only once egui has seen a touch event
+/// (egui's default): the Pi desktop (labwc with `mouseEmulation="yes"`)
+/// turns the touchscreen into a mouse, so egui never sees one and a long
+/// list such as Faults or System would not scroll (bench 2026-12-16).
+fn page_scroll(id_salt: impl std::hash::Hash + std::fmt::Debug) -> egui::ScrollArea {
+    egui::ScrollArea::vertical()
+        .id_salt(id_salt)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .scroll_source(egui::scroll_area::ScrollSource::ALL)
+}
+
 /// The six pages (DD-102).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -272,44 +285,42 @@ impl Screen {
                 .id_salt(("page", self.page as u8)),
         );
         child.set_clip_rect(content.expand2(vec2(16.0, 14.0)).intersect(rect));
-        egui::ScrollArea::vertical()
-            .id_salt((
-                "scroll",
-                self.page as u8,
-                self.faults.scroll_key(),
-                self.admin.service,
-            ))
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut child, |ui| {
-                let origin = ui.cursor().min;
-                let w = content.width();
-                let mut k = Kit { ui: &mut *ui };
-                let h = match self.page {
-                    Page::Overview => overview::show(&mut k, origin, w, ctx, &mut self.page),
-                    Page::Cells => cells::show(&k, origin, w, ctx),
-                    Page::Graphs => graphs::show(&mut k, origin, w, ctx, &mut self.graphs),
-                    Page::Faults => faults::show(&mut k, origin, w, ctx, &mut self.faults),
-                    Page::System => system::show(&k, origin, w, ctx),
-                    Page::Admin => {
-                        let mut toast = None;
-                        let h = admin::show(
-                            &mut k,
-                            origin,
-                            vec2(w, content.height()),
-                            ctx,
-                            &mut self.admin,
-                            &mut self.brightness,
-                            &mut toast,
-                            self.last_touch.elapsed(),
-                        );
-                        if let Some(t) = toast {
-                            self.toast(t);
-                        }
-                        h
+        page_scroll((
+            "scroll",
+            self.page as u8,
+            self.faults.scroll_key(),
+            self.admin.service,
+        ))
+        .show(&mut child, |ui| {
+            let origin = ui.cursor().min;
+            let w = content.width();
+            let mut k = Kit { ui: &mut *ui };
+            let h = match self.page {
+                Page::Overview => overview::show(&mut k, origin, w, ctx, &mut self.page),
+                Page::Cells => cells::show(&k, origin, w, ctx),
+                Page::Graphs => graphs::show(&mut k, origin, w, ctx, &mut self.graphs),
+                Page::Faults => faults::show(&mut k, origin, w, ctx, &mut self.faults),
+                Page::System => system::show(&k, origin, w, ctx),
+                Page::Admin => {
+                    let mut toast = None;
+                    let h = admin::show(
+                        &mut k,
+                        origin,
+                        vec2(w, content.height()),
+                        ctx,
+                        &mut self.admin,
+                        &mut self.brightness,
+                        &mut toast,
+                        self.last_touch.elapsed(),
+                    );
+                    if let Some(t) = toast {
+                        self.toast(t);
                     }
-                };
-                ui.allocate_rect(Rect::from_min_size(origin, vec2(w, h)), Sense::hover());
-            });
+                    h
+                }
+            };
+            ui.allocate_rect(Rect::from_min_size(origin, vec2(w, h)), Sense::hover());
+        });
 
         if self.page == Page::Admin {
             let mut toast = None;
@@ -679,4 +690,72 @@ pub fn local(tz: &TimeZone, ts: Timestamp, format: &str) -> String {
 /// The point at `x`, `y` from a page's origin.
 pub fn at(origin: Pos2, x: f32, y: f32) -> Pos2 {
     origin + vec2(x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Drags with the mouse (what labwc's touch emulation sends) from
+    /// y = 300 to y = 100 over a 400 point high window, with 2000 points of
+    /// content in `area`, and gives the scroll offset after the drag.
+    fn offset_after_mouse_drag(area: impl Fn() -> egui::ScrollArea) -> f32 {
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
+        let at = |y: f32| pos2(200.0, y);
+        // Two frames first: egui adds the drag area once it knows (from the
+        // frame before) that the content is taller than the window.
+        let mut steps = vec![vec![egui::Event::PointerMoved(at(300.0))], vec![], vec![]];
+        steps.push(vec![egui::Event::PointerButton {
+            pos: at(300.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        for i in 1..=10_u8 {
+            steps.push(vec![egui::Event::PointerMoved(at(
+                300.0 - 20.0 * f32::from(i)
+            ))]);
+        }
+        steps.push(vec![egui::Event::PointerButton {
+            pos: at(100.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let mut offset = 0.0;
+        for (i, events) in steps.into_iter().enumerate() {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(f64::from(u32::try_from(i).unwrap_or(0)) * 0.016),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut frame = ctx.run_ui(input, |ui| {
+                let out = area().show(ui, |ui| {
+                    ui.allocate_rect(
+                        Rect::from_min_size(ui.cursor().min, vec2(380.0, 2000.0)),
+                        Sense::hover(),
+                    );
+                });
+                offset = out.state.clamped_offset().y;
+            });
+            frame.textures_delta.clear(); // no painter in a test
+        }
+        offset
+    }
+
+    #[test]
+    fn a_page_scrolls_when_the_touchscreen_comes_as_a_mouse() {
+        let offset = offset_after_mouse_drag(|| page_scroll("page"));
+        assert!(offset > 150.0, "dragged 200 points up, scrolled {offset}");
+    }
+
+    #[test]
+    fn egui_alone_would_not_scroll_on_a_mouse_drag() {
+        // Why `page_scroll` sets the scroll source: egui's default only
+        // drags to scroll after a touch event, which labwc never sends.
+        let offset = offset_after_mouse_drag(|| egui::ScrollArea::vertical().id_salt("page"));
+        assert!(offset.abs() < f32::EPSILON, "scrolled {offset}");
+    }
 }
