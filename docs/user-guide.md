@@ -98,6 +98,7 @@ Every action asks for confirmation first and says what it will do.
 | **Re-enable fan** | Only when a fan was switched off because it stopped | Lets the fan run again. Not built yet. |
 | **Reset SoH baseline** | After a battery replacement | Starts measuring the state of health from scratch. |
 | **Shut down Pi** | Always | Stops the monitor cleanly and switches the Pi off. The BMS keeps running and the fans run at 100 % until the Pi is started again. |
+| **Close application** | Always | Closes the monitor screen; the Pi stays on, so you see its desktop. The BMS keeps running. The fans keep their last speed until the monitor is started again. To start it again, restart the Pi. |
 | **Change PIN** | Always | Enter the current PIN, then the new one twice. Also shows the number of wrong tries since the last login. |
 | **Back up to USB** | With a USB stick in the Pi | Copies the database to the stick. A backup is also made every night at 00:05 without anyone doing anything. |
 | **Export CSV to USB** | With a USB stick in the Pi | Saves measurements for a chosen range and resolution as a CSV file that opens in Excel (English or Dutch format). |

@@ -1,6 +1,6 @@
 # D14 – Screen layout and data map
 
-Status: **Agreed 2026-11-30** (Jelle): the pages, the navigation and the Admin page (DD-102 to DD-104, [decisions.md](decisions.md)), drafted and agreed the same day; D4, D6 and D11 updated for the moved PIN actions and D2 for the new event types; open points in section 7. Builds on D1 ([architecture.md](architecture.md): `bess-display` and the laptop dashboard read the same API, DD-14, DD-18), D3 ([data-lifecycle.md](data-lifecycle.md) §6: the tier per graph range, DD-49, DD-101), D5 ([lifecycle.md](lifecycle.md) §5, §6: display connection, shown state), D6 ([fault-handling.md](fault-handling.md): fault list, banner, colours, fault reset) and D11 ([soh.md](soh.md): SoH and its baseline reset). Screen: Raspberry Pi Touch Display 2, 5-inch, 720 × 1280 (DD-89), mounted turned 90° (Jelle, 2026-11-30), so the layout is **landscape, 1280 × 720**.
+Status: **Agreed 2026-11-30** (Jelle): the pages, the navigation and the Admin page (DD-102 to DD-104, [decisions.md](decisions.md)), drafted and agreed the same day; "Close application" added on Admin 2026-12-16 (DD-113); D4, D6 and D11 updated for the moved PIN actions and D2 for the new event types; open points in section 7. Builds on D1 ([architecture.md](architecture.md): `bess-display` and the laptop dashboard read the same API, DD-14, DD-18), D3 ([data-lifecycle.md](data-lifecycle.md) §6: the tier per graph range, DD-49, DD-101), D5 ([lifecycle.md](lifecycle.md) §5, §6: display connection, shown state), D6 ([fault-handling.md](fault-handling.md): fault list, banner, colours, fault reset) and D11 ([soh.md](soh.md): SoH and its baseline reset). Screen: Raspberry Pi Touch Display 2, 5-inch, 720 × 1280 (DD-89), mounted turned 90° (Jelle, 2026-11-30), so the layout is **landscape, 1280 × 720**.
 
 Requirements: S8.1–S8.13 (touchscreen values, Table B), S9.3–S9.12 (pages, graphs, logs, System info, PIN-protected actions), S10.11–S10.14 (CSV, database download, backups), S6.6 / DD-85 (Re-enable fan), S10.9 / DD-65 (SoH baseline reset).
 
@@ -10,7 +10,7 @@ This document says **what is on each page and where its data comes from**. A cli
 
 - **One page set for both screens.** The touchscreen and the laptop dashboard (S9) have the same pages, fed by the same API (DD-14): Overview, Cells, Graphs, Faults, System and Admin (DD-102). S9.3 asks for Overview, Cells, Graphs, Fault log and System info; Faults holds the fault log and the event log (S9.10), Admin is new.
 - **Read-only, except Admin.** Nothing outside the Admin page changes anything. Admin opens with a small PIN login (DD-103).
-- **No safety on the screen (S11.27).** No page can change a protection limit, a fan table or the fan duty: those come only from the MCU CONFIG (DD-24) and the fan rules (D4). Admin only has the actions the design already allows (fault reset as a request to the MCU, Re-enable fan, SoH baseline reset, Pi shutdown) and Pi-side housekeeping.
+- **No safety on the screen (S11.27).** No page can change a protection limit, a fan table or the fan duty: those come only from the MCU CONFIG (DD-24) and the fan rules (D4). Admin only has the actions the design already allows (fault reset as a request to the MCU, Re-enable fan, SoH baseline reset, Pi shutdown, closing the app, DD-113) and Pi-side housekeeping.
 - **Landscape, phone-sized pixels.** The panel is turned 90°: 1280 × 720 on a 5-inch panel, about 110 × 62 mm, 295 pixels per inch (11.6 px per mm), like a phone on its side. Sizes below are in screen pixels: touch targets at least 76–104 px high (6.5–9 mm), body text about 26–30 px, small text at least 20 px, the big values 42–64 px. The height is the scarce side, so navigation goes in a rail on the left and most pages use two columns; a 6-column table fits in one-line rows.
 - **Rotation.** The panel is natively portrait (DD-89), so the compositor turns its output (the cage / wlroots output transform 90°, DD-105) and the touch input must turn with it. This is check (d) of the D8 reminder (egui + cage on the Pi 4).
 - **Touch, no hover.** Graph values are read by tapping (S9.7 "tapping or hovering"); on the laptop, hover works as well.
@@ -209,11 +209,13 @@ On the laptop the Data section has **Download database** (S10.12): a consistent 
 │ [ Re-enable fan 2    ] only if off   │ DATA AND BACKUP                   │
 │ [ Reset SoH baseline ] battery swap  │ [ Back up to USB   ] last 00:00 OK│
 │ [ Shut down Pi       ] fans 100 %    │ [ Export CSV to USB]              │
-│                                      │ [ Service  link, CONFIG, fans … ›]│
+│ [ Close application  ] Pi stays on   │ [ Service  link, CONFIG, fans … ›]│
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
 **Session.** The session ends on Lock, on leaving the Admin tab, or after 2 minutes without a touch (on the laptop: 10 minutes without a request). Every action inside still asks for confirmation in a dialog that says what will happen (S9.12 "confirmation dialog and a PIN": the PIN is the login). Every login, the lock (`PIN_LOCK`) and every action are logged as SYSTEM events, with the screen it came from (touchscreen or laptop address) in the detail. New system types for it (open point 8): `ADMIN_LOGIN`, `PIN_CHANGED`, `SOH_BASELINE_RESET`; the others exist (`FAULT_RESET`, `FAN_REENABLED`, `SHUTDOWN`). Wrong tries before the lock are counted, not logged one by one.
+
+**Close application** (DD-113) closes the touchscreen app and leaves the Pi on, for example to reach the desktop during commissioning. In the current build the core runs inside the app (DD-94), so it stops cleanly with it (`SHUTDOWN` logged, as on SIGTERM); once the core is its own service (D1, D5) it keeps running and only the screen closes. The laptop dashboard does not have it: it would close nothing on the Pi. Until DD-59 is built the fans keep their last duty, and the dialog says so.
 
 **Actions** (each only enabled when it can do something):
 
