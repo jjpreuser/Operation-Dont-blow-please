@@ -168,16 +168,16 @@ Set-up: the bench Pi 4, one **Arctic P14 Pro PST CO** (140 mm, 12 V 4-wire PWM; 
 
 **Spin-up** (100 ms readings after one write; t90 = 90 % of the way to the final speed):
 
-| Step | First tach reading | t90 | Note |
-|---|---|---|---|
-| 0 → 30 % | 1.9 s | 4.9 s | overshoots to 1234 rpm at 7.6 s; still 1034 rpm (final 990) at 12 s |
-| 0 → 50 % | 1.2 s | 6.7 s | overshoots to 1637 rpm at 9.2 s |
-| 0 → 100 % | 1.6 s | 10.5 s | 2288 rpm at 12 s, still rising |
-| 30 → 100 % | – | 3.0 s | |
-| 100 → 30 % | – | 1.5 s | undershoots to 617 rpm at 3.2 s, settles at 983 |
-| 100 → 0 % | – | 0.8 s | the tach reads 0 after 0.8 s while the rotor still coasts |
+| Step | First tach reading | 70 % of final (D13) | t90 | Note |
+|---|---|---|---|---|
+| 0 → 30 % | 1.9 s | 3.4 s | 4.9 s | overshoots to 1234 rpm at 7.6 s; still 1034 rpm (final 990) at 12 s |
+| 0 → 50 % | 1.2 s | 4.9 s | 6.7 s | overshoots to 1637 rpm at 9.2 s |
+| 0 → 100 % | 1.6 s | **8.8 s** | 10.5 s | 2288 rpm at 12 s, still rising |
+| 30 → 100 % | – | 1.1 s | 3.0 s | |
+| 100 → 30 % | – | – | 1.5 s | undershoots to 617 rpm at 3.2 s, settles at 983 |
+| 100 → 0 % | – | – | 0.8 s | the tach reads 0 after 0.8 s while the rotor still coasts |
 
-From standstill the tach reads within 2 s, so `fan_fault_ms` (5 s) gives no false E12 at start ([fan-control.md](fan-control.md) §5). The slow settling (over 10 s) matters for any check against the expected speed (DD-54, S6.6): that check must wait until the speed has settled, not just 5 s.
+From standstill the tach reads within 2 s, so `fan_fault_ms` (5 s) gives no false E12 at start ([fan-control.md](fan-control.md) §5). D13 asks for 70 % of the expected speed within 5 s: met from 30 % to 100 % (1.1 s) and from 0 % to 30 % (3.4 s), **not met from standstill to 100 % (8.8 s)** or only just to 50 % (4.9 s). So for the DD-54 check against the expected speed (S6.6) the 5 s timer must restart on a duty step (the fallback D4 names), or the check must wait about 10 s after a start from standstill; the speed also overshoots and settles only after 10 s or more.
 
 **Damage during the session:**
 
