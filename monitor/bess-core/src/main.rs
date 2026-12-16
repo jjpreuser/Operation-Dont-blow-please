@@ -159,9 +159,16 @@ fn open_port(path: &std::path::Path) -> Result<std::fs::File, String> {
 async fn log_clock(mut status: tokio::sync::watch::Receiver<ClockStatus>) {
     let mut last: Option<ClockState> = None;
     while status.changed().await.is_ok() {
-        let state = status.borrow_and_update().state;
+        let (state, source) = {
+            let s = status.borrow_and_update();
+            let source = match (&s.reading.ntp, s.state) {
+                (Some(ntp), ClockState::NtpSynced) => format!(" ({})", ntp.source_or_client()),
+                _ => String::new(),
+            };
+            (s.state, source)
+        };
         if last != Some(state) {
-            eprintln!("bess-core: clock {state}");
+            eprintln!("bess-core: clock {state}{source}");
             last = Some(state);
         }
     }

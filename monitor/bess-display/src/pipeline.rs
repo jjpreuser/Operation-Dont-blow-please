@@ -6,7 +6,7 @@
 //!
 //! The screen reads the core's live-state `watch`, as `api_server` will
 //! (DD-14), and its link counters; `clock_manager` runs beside the core,
-//! as in `bess-core`, and reads chrony and the RTC (on a PC: neither). The core writes a real database through the real `db_writer`
+//! as in `bess-core`, and reads the NTP client (chrony or timesyncd) and the RTC (on a PC: neither). The core writes a real database through the real `db_writer`
 //! thread, opened with the same start-up steps as `bess-core` (D5 §1), so
 //! the demo panel can export what is stored (S10.11), and makes the daily
 //! backup into `backup/` beside the database file (DD-48). On the way a thread

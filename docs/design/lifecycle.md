@@ -1,6 +1,6 @@
 # D5 – Pi app lifecycle and comm-loss state machine
 
-Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-16, DD-26, DD-27, DD-28); in review from 2026-10-29 for the decisions proposed that day, **agreed again 2026-12-02** (Jelle) when the last of them, DD-77, was agreed: DD-69 (faults shown and logged in WAIT_CONFIG, from the D6 error code list) and DD-77 to DD-80 (D8 sweep: decisions in this document that had no DD; DD-77 revised 2026-11-02 for cage, DD-87); DD-69 and DD-78 to DD-80 agreed 2026-11-02, DD-77 agreed 2026-12-02 (the cage part is still checked on the Pi 4 under DD-87); DD-90 (details settled while writing the link supervisor, `monitor/bess-core/src/link.rs`, agreed 2026-11-25); open points in section 7. Builds on D1 ([architecture.md](architecture.md)): DD-02 (core + display), DD-11 (no timestamps without a valid clock), DD-13 (RAM buffer not persisted), DD-16 (fans on comm loss), DD-17 (crash policy). **Code** since 2026-11-24: `monitor/bess-core` runs as a program (`main.rs`, `runtime.rs`, the D1 tasks in `tasks/`): start-up as section 1 (migrations, open faults, `STARTUP` + `LOG_GAP`), the link supervisor, heartbeat and CONFIG handshake over the UART, clean shutdown on SIGTERM; details in DD-99 (agreed 2026-11-25), the serial port in DD-98. `clock_manager` reads chrony and the RTC and publishes the section 4 state (DD-107, 2026-12-01); still to do: its gate on the timestamps (an interim rule stands in), the DD-31 queue and `TIME_INVALID` / `TIME_ADJUSTED`, sd_notify, the display connection (section 5, needs `bess-api`).
+Status: **Agreed 2026-10-27**, revised the same day for the firmware UART draft (DD-16, DD-26, DD-27, DD-28); in review from 2026-10-29 for the decisions proposed that day, **agreed again 2026-12-02** (Jelle) when the last of them, DD-77, was agreed: DD-69 (faults shown and logged in WAIT_CONFIG, from the D6 error code list) and DD-77 to DD-80 (D8 sweep: decisions in this document that had no DD; DD-77 revised 2026-11-02 for cage, DD-87); DD-69 and DD-78 to DD-80 agreed 2026-11-02, DD-77 agreed 2026-12-02 (the cage part is still checked on the Pi 4 under DD-87); DD-90 (details settled while writing the link supervisor, `monitor/bess-core/src/link.rs`, agreed 2026-11-25); open points in section 7. Builds on D1 ([architecture.md](architecture.md)): DD-02 (core + display), DD-11 (no timestamps without a valid clock), DD-13 (RAM buffer not persisted), DD-16 (fans on comm loss), DD-17 (crash policy). **Code** since 2026-11-24: `monitor/bess-core` runs as a program (`main.rs`, `runtime.rs`, the D1 tasks in `tasks/`): start-up as section 1 (migrations, open faults, `STARTUP` + `LOG_GAP`), the link supervisor, heartbeat and CONFIG handshake over the UART, clean shutdown on SIGTERM; details in DD-99 (agreed 2026-11-25), the serial port in DD-98. `clock_manager` reads the NTP client (chrony, or timesyncd since 2026-12-16) and the RTC and publishes the section 4 state (DD-107, 2026-12-01); still to do: its gate on the timestamps (an interim rule stands in), the DD-31 queue and `TIME_INVALID` / `TIME_ADJUSTED`, sd_notify, the display connection (section 5, needs `bess-api`).
 
 Requirements: S2.4 (config from the MCU before live values), S3.6 (fault reset from the dashboard), S3.8 (MCU reports E11 when Pi frames stop, 5 s), S5.8 (telemetry 1 s, faults ≤ 100 ms), S7.4 (full-screen within 60 s, no login), S8.9 (states + priority), S8.12 ("BMS communication lost" after 3 s), S9.10 (event log), S10.10/S10.16 (UTC, NTP + RTC), S10.17 (logging resumes ≤ 60 s, gap logged).
 
@@ -143,7 +143,7 @@ stateDiagram-v2
     end note
 ```
 
-- `clock_manager` reads the time-sync state from `chrony` (no own NTP client). The Pi has no network most of the time, so RTC_VALID is the normal state.
+- `clock_manager` reads the time-sync state from the Pi's NTP client (no own NTP client): `chrony`, or `systemd-timesyncd` where chrony is not installed, as on a stock Raspberry Pi OS image (DD-31, DD-107). The Pi has no network most of the time, so RTC_VALID is the normal state.
 - **Going valid:** queued events are written with the valid time of the moment they are written and `detail` gives their age in seconds (they could not be timestamped exactly). A `TIME_INVALID` event records how long the clock was invalid.
 - **Clock step while running** (NTP corrects the RTC by more than 2 s, S10.16): log `TIME_ADJUSTED` with the step size. The aggregator closes the current 10-min interval early and starts the next one on the new time; a backwards step never creates two `agg_10min` rows with the same key (the `INSERT` for an existing `ts` merges by `sample_count`).
 
@@ -192,7 +192,7 @@ Agreed 2026-10-27, see [decisions.md](decisions.md):
 | DD-28 | (revised) Before the first CONFIG, and with `fan_offline_action` 0, fans run at 100 %; without a CONFIG they stay at 100 % (no timeout known). |
 | DD-29 | Shown state when OFFLINE keeps a last-known ESTOP or FAULT (section 6). |
 | DD-30 | `core_state.last_alive_ts` written every 60 s; each start logs `LOG_GAP` with `clean` / `crash` / `power loss`. |
-| DD-31 | Clock validity from `chrony`; events from before the clock was valid wait in a RAM queue (max 100); clock steps > 2 s logged as `TIME_ADJUSTED`. |
+| DD-31 | Clock validity from the NTP client (`chrony`, or `systemd-timesyncd`); events from before the clock was valid wait in a RAM queue (max 100); clock steps > 2 s logged as `TIME_ADJUSTED`. |
 | DD-32 | Display shows "Monitor service restarting…" when the core is gone, separate from "BMS communication lost". |
 
 Agreed 2026-11-02 (from the D6 error code list, [fault-handling.md](fault-handling.md)):
@@ -207,7 +207,7 @@ Agreed 2026-11-02, DD-77 agreed 2026-12-02 (D8 sweep: decisions in this document
 |---|---|
 | DD-77 | `bess-display` runs full-screen inside the cage compositor as a dedicated user (no desktop, no login; revised 2026-11-02, DD-87), does not wait for the core, reconnects every 1 s and shows the core as lost after 3 s without an SSE message (keep-alive at least every 1 s). |
 | DD-78 | "Pi shutdown" = clean core stop (partial interval written, open snapshot finished, `SHUTDOWN` logged), then power-off of the Pi only; fans at 100 % until the Pi starts again; no reboot action. |
-| DD-79 | Clock valid on an NTP sync (chrony) or with a readable RTC whose year is at least the build year; an NTP sync also sets the RTC. |
+| DD-79 | Clock valid on an NTP sync (chrony or timesyncd) or with a readable RTC whose year is at least the build year; an NTP sync also sets the RTC. |
 | DD-80 | Every link and MCU state change is a `STATE_CHANGE` event; link flapping within 10 s is logged once with a count. |
 
 Proposed 2026-11-23, agreed 2026-11-25 (found while writing the link supervisor, `monitor/bess-core/src/link.rs`):

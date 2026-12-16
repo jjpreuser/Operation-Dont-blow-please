@@ -5,13 +5,15 @@
 //!
 //! ```text
 //! mcu-sim check SCENARIO...                        parse only (any PC)
-//! mcu-sim run [--core PATH] [--out DIR] [--parallel] SCENARIO...
+//! mcu-sim run [--core PATH] [--out DIR] [--parallel] [--min-within D] SCENARIO...
 //! mcu-sim serve [--script SCENARIO]                the MCU end for a manual run
 //! ```
 //!
 //! `run` starts a fresh core per scenario with its database, backups and
 //! log in `DIR/<scenario>/` (default `target/l3/`). `--core` defaults to the
 //! `bess-core` beside this binary (`target/debug/` after `cargo build`).
+//! `--min-within D` raises every shorter check deadline to `D`, for a Pi
+//! whose SD card stalls a commit for more than 1 s.
 //! `serve` prints the device to give `bess-core --serial` or `bess-display
 //! --serial` and runs a steady MCU until Ctrl-C, or the script and then the
 //! steady MCU. `run` and `serve` need Linux.
@@ -31,7 +33,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage:
   mcu-sim check SCENARIO...
-  mcu-sim run [--core PATH] [--out DIR] [--parallel] SCENARIO...
+  mcu-sim run [--core PATH] [--out DIR] [--parallel] [--min-within D] SCENARIO...
   mcu-sim serve [--script SCENARIO]";
 
 /// What `serve` runs without a script: an MCU that boots and reports a
@@ -102,6 +104,7 @@ struct RunArgs {
     core: PathBuf,
     out: PathBuf,
     parallel: bool,
+    min_within: Option<Duration>,
     files: Vec<PathBuf>,
 }
 
@@ -116,6 +119,7 @@ fn run_args(args: &[String]) -> Result<RunArgs, String> {
         // target/debug/mcu-sim -> target/l3
         out: here.parent().unwrap_or(&here).join("l3"),
         parallel: false,
+        min_within: None,
         files: Vec::new(),
     };
     let mut it = args.iter();
@@ -125,6 +129,7 @@ fn run_args(args: &[String]) -> Result<RunArgs, String> {
             "--core" => out.core = PathBuf::from(value()?),
             "--out" => out.out = PathBuf::from(value()?),
             "--parallel" => out.parallel = true,
+            "--min-within" => out.min_within = Some(script::duration(value()?)?),
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             file => out.files.push(PathBuf::from(file)),
         }
@@ -149,6 +154,25 @@ fn run(args: &[String]) -> Result<bool, String> {
         .iter()
         .map(|f| load(f).map(|s| (stem(f), s)))
         .collect::<Result<Vec<_>, _>>()?;
+    let scenarios = match args.min_within {
+        None => scenarios,
+        Some(floor) => {
+            let mut raised = 0;
+            let scenarios = scenarios
+                .into_iter()
+                .map(|(name, mut s)| {
+                    raised += s.min_within(floor);
+                    (name, s)
+                })
+                .collect();
+            println!(
+                "mcu-sim: {raised} check deadlines raised to {} s (--min-within); \
+                 the 1 s deadlines of S10.5 are not checked in this run",
+                floor.as_secs_f64()
+            );
+            scenarios
+        }
+    };
     let results: Vec<(String, Result<Duration, String>)> = if args.parallel {
         std::thread::scope(|scope| {
             let handles: Vec<_> = scenarios

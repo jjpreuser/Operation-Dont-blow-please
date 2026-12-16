@@ -11,7 +11,7 @@
 //! | [`aggregator`] `aggregator` | samples, link | 10-min rows, daily job → `db_writer` |
 //! | [`detector`] `event_detector` | frames, ring buffer | events, snapshots → `db_writer`; "snapshot complete" → `maintenance` |
 //! | [`maintenance`] `maintenance` | "snapshot complete" | size guard, `last_alive_ts` → `db_writer` |
-//! | [`clock`] `clock_manager` | chrony, the RTC | clock status `watch` |
+//! | [`clock`] `clock_manager` | chrony or timesyncd, the RTC | clock status `watch` |
 //!
 //! `uart_rx` and `event_detector` also publish their counters (parser
 //! errors, frames lost; S5.9, DD-66) on a `watch` each, for System and

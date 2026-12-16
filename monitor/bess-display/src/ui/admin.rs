@@ -580,24 +580,27 @@ fn service(k: &mut Kit, origin: Pos2, w: f32, ctx: &mut Ctx<'_>, brightness: &mu
         kv("Curve", "battery only (Expo 3)".to_owned()),
     ];
     let c = &ctx.status.clock;
-    let ntp = match &c.reading.chrony {
+    let ntp = match &c.reading.ntp {
         _ if c.checked.is_none() => "--".to_owned(),
-        None => "chrony not running".to_owned(),
+        None => "no sync (chrony, timesyncd)".to_owned(),
         Some(n) => {
             let last = n.last_sync.map_or_else(String::new, |t| {
                 format!(" · last {}", ctx.local(t, "%-d %b %H:%M"))
             });
+            let offset = n
+                .offset_s
+                .map_or_else(String::new, |o| format!(" · offset {:.1} ms", o * 1000.0));
             if n.synced {
-                format!("{}{last} · offset {:.1} ms", n.source, n.offset_s * 1000.0)
+                format!("{}{last}{offset}", n.source_or_client())
             } else {
-                format!("not synced{last}")
+                format!("{}: not synced{last}", n.client)
             }
         }
     };
     let clock = [
         kv("System time", ctx.local(ctx.now, "%a %-d %b %H:%M:%S")),
         kv("Clock", ctx.clock_line()),
-        kv("NTP (chrony)", ntp),
+        kv("NTP", ntp),
         kv(
             "RTC",
             match c.reading.rtc {
