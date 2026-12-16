@@ -1,6 +1,6 @@
 # Pi 4 bring-up: MCU UART and touchscreen
 
-Status: **Draft 2026-12-01**; on the bench Pi 4 on 2026-12-16 the build and the touchscreen checks (a) to (d) passed, under the labwc desktop of the Expo set-up, not yet under cage; the UART checks wait for the MCU. Fill in section 6 as the checks are done.
+Status: **Draft 2026-12-01**; on the bench Pi 4 on 2026-12-16 the build and the touchscreen checks (a) to (d) passed, under the labwc desktop of the Expo set-up, not yet under cage, and the UART loopback of section 2 passed; the UART checks with the MCU wait for the MCU. Fill in section 6 as the checks are done.
 
 The first steps on the real Raspberry Pi 4, before `bess-core` runs as a service (D5). Two checks share the same Pi:
 
@@ -32,6 +32,8 @@ The programs land in `monitor/target/release/`. If a build stops on a missing sy
    - `groups` lists `dialout` (otherwise `sudo usermod -aG dialout $USER` and log in again);
    - `systemctl is-active serial-getty@ttyAMA0` says `inactive`.
 3. **Loopback, without the MCU:** put a jumper wire from pin 8 (GPIO14 TXD) to pin 10 (GPIO15 RXD). In one terminal run `uart-probe`; in a second one run `printf 'hello\n' > /dev/ttyAMA0`. The probe shows a 6-byte read, `68 65 6C 6C 6F 0A |hello.|`, and `6 bytes skipped` (it is not a frame). That proves the Pi side alone. Remove the jumper.
+
+   If the probe shows nothing: `pinctrl get 14,15` must say `GPIO14 = TXD0` and `GPIO15 = RXD0`, and the jumper must sit firmly on both pins (on the bench the first try read 0 bytes, every try after it passed). Pin 8 sits next to pin 6 (GND) and pin 4 (5 V): fit and remove the jumper with care, or with the Pi off.
 
 ## 3. `uart-probe`
 
@@ -126,7 +128,7 @@ If (a) to (d) pass, DD-87 (egui/eframe in cage) can be agreed. If they cannot be
 | Date | Check | Result | Notes (OS version, packages, settings) |
 |---|---|---|---|
 | 2026-12-16 | Build (section 1) | Pass | Bench Pi 4 Model B 4 GB, Raspberry Pi OS trixie 64-bit with desktop, Rust 1.98.1 from `rust-toolchain.toml`; `development` 2b522a7: `bess-core`, `uart-probe`, `bess-display` and `mcu-sim` built with `--release --locked` (rebuild over an earlier build). UART set-up of section 2 already on the card; `uart-probe` heard nothing (no MCU connected that day). |
-| | Loopback (section 2) | | |
+| 2026-12-16 | Loopback (section 2) | Pass | Jumper pin 8 to pin 10, fitted with the Pi running; port free (the bench screen used a pty). Section 2 checks: `/dev/serial0` → `ttyAMA0`, `dialout` listed, `serial-getty@ttyAMA0` inactive, no `console=serial0` on the kernel command line; `pinctrl`: GPIO14 = TXD0, GPIO15 = RXD0. Without the jumper `uart-probe` heard nothing. With it: `hello` read back as `68 65 6C 6C 6F 0A`, `6 bytes skipped`, 4 runs of 4 after a first try with 0 bytes (jumper not seated yet); all 256 byte values written in one block came back the same and in order; a break on TX pulled pin 10 low with pin 8. |
 | | Dummy data every second | | |
 | | Framing, sequence, CRC | | |
 | | NTC values | | |
@@ -135,3 +137,6 @@ If (a) to (d) pass, DD-87 (egui/eframe in cage) can be agreed. If they cannot be
 | 2026-12-16 | (b) Hardware rendering | Pass | 0 `llvmpipe` threads; Mesa `libgallium` 26.2.8 with EGL (eframe `glow`). CPU over 4 min while tapping through every page and 30 s on Graphs: the app 2 % of one core, at most 6 % while changing pages; the whole Pi at most 3.4 % busy; RSS 82 to 84 MB of 3.8 GB; SoC 39 to 42 °C, `throttled=0x0`, ARM 1.8 GHz. |
 | 2026-12-16 | (c) Time to screen | Pass (1 of 10 cold starts) | Clean shutdown, then USB-C in with a stopwatch: first picture (boot screen) at 17.3 s, Overview at **44.4 s** (limit 60 s, S7.4). Log: kernel 3.0 s + userspace 26.8 s; lightdm at 22.3 s, labwc 23.0 s, `bess-display` started 27.9 s after the kernel. Desktop autologin with an autostart entry, not the console autologin of this section. Slowest units: NetworkManager 9.8 s (on the path to `graphical.target`), NetworkManager-wait-online 6.9 s, cloud-init 3.8 s: room to gain if needed. Still to do: 9 more cold starts. |
 | 2026-12-16 | (d) Landscape and touch | Pass under labwc | labwc output transform 90 on DSI-1 (the picture the right way up for the bench mounting) and `<touch deviceName="10-005d Goodix Capacitive TouchScreen" mapToOutput="DSI-1" mouseEmulation="yes"/>` in `~/.config/labwc/rc.xml`: touch turns with the picture, no udev calibration matrix. Under cage still to check. |
+| 2026-12-16 | L3 suite on the Pi | Pass on RAM; on the SD card with `--min-within 3s` | `mcu-sim` release build, `development` with PR #42. All nine scenarios in parallel on `/tmp`: 9 of 9. On the SD card (16 GB from 2017) in parallel: 0 of 9 (start-up checks too slow); one at a time: 6 of 9, the misses all `within 1s`. With `--min-within 3s`: 8 of 9, then 9 of 9; `02-faults` alone 20 of 22. Every event was stored with the right time and values, only later than the deadline: SQLite commits on this card took 9 ms median, at most 1.36 s in a 90 s test, over 3 s now and then while a core starts or writes a snapshot. A newer A1/A2 card is needed to meet S10.5 (1 s); `mcu-sim/README.md`, "On the Pi". |
+| 2026-12-16 | Clock (NTP) | Pass with timesyncd | Stock image: `systemd-timesyncd`, no chrony, no RTC. Before PR #42 the core logged `clock not valid`; after it every core logs `bess-core: clock NTP (timesyncd)` (DD-79). RTC still to check once a module is fitted. |
+| 2026-12-16 | Power supply | Fail | `vcgencmd get_throttled` = `0x50000` in the afternoon (undervoltage and throttling since boot; `0x0` in the morning during (b)): the USB-C supply is too weak for the Pi with the Touch Display 2. Use the official 5.1 V 3 A supply before the cold-start and power-cut timings. |
