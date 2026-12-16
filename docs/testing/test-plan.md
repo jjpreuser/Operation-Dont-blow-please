@@ -28,18 +28,20 @@ Tests to be written later.
 
 The tests marked "real MCU" need the firmware and a Pi connected over UART. Until then, only the Pi side can run, against the simulator.
 
+The firmware is in the firmware team's own repository (DD-71). Where a requirement covers both code bases (S1.5, S1.9, S1.12, S1.14), this repository is checked on the Pi part only: the firmware part is the firmware team's, checked in their repository ([firmware-requests.md](../design/firmware-requests.md) §8).
+
 ### Repo and process
 
 | Req | M | V | Level | Test | Pass when |
 |---|---|---|---|---|---|
 | S1.3 | Must | I | L0 | Check the repo layout | `/monitor` and `/docs` exist with the agreed content. `/firmware` and `/protocol` are dropped (Jelle, 2026-12-15, DD-71): the firmware team keeps the firmware in its own repository and will not move it into this one, and the UART specification stays their document. Passed 2026-12-15 |
-| S1.5 | Should | T | L1 | Run the hardware-free logic of both code bases on a PC | State machine, SoC, fan curve and limit checks build and pass with no hardware attached |
+| S1.5 | Should | T | L1 | Run the hardware-free logic of the Pi code on a PC | Link state machine, fan curve and limit checks build and pass with no hardware attached. Firmware part (state machine, SoC; Ceedling on a PC): firmware team's repository (DD-71). Passed 2026-12-16 |
 | S1.8 | Should | D | L3, L5 | Read both versions on the dashboard, raise a fault, read the stored event | Both are MAJOR.MINOR.PATCH, shown correctly and stored with the fault (DD-36) |
-| S1.9 | Should | T | L0 | CI runs the build, format and static checks of both code bases | C: `-Wall -Wextra`, clang-format, cppcheck clean. Rust: `cargo fmt`, `cargo clippy` (all + pedantic), `cargo doc` and `cargo deny` clean. Zero warnings |
+| S1.9 | Should | T | L0 | CI runs the build, format and static checks of the Pi code | Rust: `cargo fmt`, `cargo clippy` (all + pedantic), `cargo doc` and `cargo deny` clean. Zero warnings. Firmware part (C: `-Wall -Wextra`, clang-format, cppcheck clean): firmware team's repository (DD-71). Passed 2026-12-16 |
 | S1.11 | Should | I | L0 | Check the branch protection and a sample of merged pull requests | One repo; merges to main only through a pull request (branch protection, no bypass). The review by another team member is dropped (Jelle, 2026-12-15): Jelle is the only member of the repo and GitHub does not let anyone approve their own pull request. Passed 2026-12-15: main protected, updated from development in PR #37 |
-| S1.12 | Should | T | L0, L1 | CI runs the Unity/Ceedling and `cargo test` suites on a push | Runs on every push; every error code has trigger and recovery tests; the fan curve has tests |
+| S1.12 | Should | T | L0, L1 | CI runs the `cargo test` suites on a push | Runs on every push; every error code has trigger and recovery tests on the Pi side; the fan curve has tests. Firmware part (Unity/Ceedling): firmware team's repository (DD-71) |
 | S1.13 | Must | I | L0 | Review `/docs` against the list on the card | All eight documents are present and current |
-| S1.14 | Should | I | L0 | Follow each README on a clean machine; build the Doxygen and rustdoc output | Both READMEs work as written; public C functions and Rust items are documented |
+| S1.14 | Should | I | L0 | Follow `monitor/README.md` on a clean machine; build the rustdoc output | The README works as written; public Rust items are documented. Firmware part (README, Doxygen on public C functions): firmware team's repository (DD-71) |
 
 ### Configuration and error codes
 
@@ -60,8 +62,8 @@ The tests marked "real MCU" need the firmware and a Pi connected over UART. Unti
 | S5.6 | Should | D | L2, real MCU | Step through all states | The state in the telemetry matches the MCU state; an unknown value is shown as unknown (DD-68) |
 | S5.8 | Must | T | Real MCU | Check the UART settings and log frame times for 1 h | 115200 8N1; telemetry every 1 s ± 10 %; fault timing as S5.5 |
 | S5.9 | Must | T | L1, L2 | Decode valid frames; corrupt the CRC, length, header and version; send truncated frames and random bytes | Valid frames decode; bad frames are discarded and counted in S9.11; the parser resyncs and never crashes |
-| S5.10 | Must | I | L0 | Review `/protocol` against the card; check both sides use it | IDs, field order, types, units, little-endian and checksum are all defined in one document |
-| S5.11 | Should | T | L2 | CI generates reference frames from the C code and decodes them in Rust | Every message type decodes to the expected values; a changed field fails CI |
+| S5.10 | Must | I | L0 | Review the firmware team's UART specification (their repository, DD-71) against the card; check both sides use it | IDs, field order, types, units, little-endian and checksum are all defined in one document |
+| S5.11 | Should | T | L2 | The firmware team's CI generates reference frames from the C encoder and sends them as a file with the encoded values (DD-71); the Pi's CI decodes every frame in that file | Every message type decodes to the expected values; a changed field fails CI |
 
 ### Firmware update
 
@@ -202,7 +204,7 @@ All at the Cloud level, or by inspection. These tests start once TE IT approves 
 
 ## 5. Tests in the repo
 
-Status 2026-12-15: the tests written so far, all in `monitor/` and run by CI ([monitor-ci.yml](../../.github/workflows/monitor-ci.yml)) on every push. Paths are relative to `monitor/`; a file under `src/` holds its tests in a `tests` module at the bottom.
+Status 2026-12-16: the tests written so far, all in `monitor/` and run by CI ([monitor-ci.yml](../../.github/workflows/monitor-ci.yml)) on every push. Paths are relative to `monitor/`; a file under `src/` holds its tests in a `tests` module at the bottom.
 
 For the first checks with the real MCU (S5.8, S5.9 at L4), `uart-probe` (`bess-core/src/probe.rs`, L1-tested there) listens on the UART and reports decoded frames, parser rejections, sequence jumps, silences and TELEMETRY intervals outside 1 s ± 10 %; the steps are in [pi-bringup.md](pi-bringup.md).
 
@@ -227,14 +229,14 @@ Not at L3 yet: what the screen and dashboard show (the test plan checks that thr
 | Req | Level done | Tests | What they cover | Still to do |
 |---|---|---|---|---|
 | S1.2 | L0 | `rust-toolchain.toml`, CI | Pinned toolchain; every Pi crate is Rust | – |
-| S1.5 | L1 | Every `cargo test` suite | Link supervisor, fan curve and colour limits run on a PC with no hardware | Firmware side (Ceedling) |
-| S1.9 | L0 | CI | `cargo fmt`, `cargo clippy` (all + pedantic as errors, `missing_docs`), `cargo doc -D warnings`, `cargo deny`, `--locked` | C checks once the firmware is in the repo |
-| S1.12 | L0, L1 | CI; `bess-core/tests/detector.rs` (`every_error_code_has_a_trigger_and_a_recovery`); `bess-core/tests/fan.rs` | `cargo test` on every push; trigger and recovery for every Table A code; the fan curve | E12 at the S6.6 limit (< 70 % of the expected speed, DD-85; the interim rule raises it at 0 rpm, DD-112); Unity/Ceedling |
+| S1.5 | L1 | Every `cargo test` suite | Link supervisor, fan curve and colour limits run on a PC with no hardware | – (firmware part: firmware team's repository, DD-71) |
+| S1.9 | L0 | CI | `cargo fmt`, `cargo clippy` (all + pedantic as errors, `missing_docs`), `cargo doc -D warnings`, `cargo deny`, `--locked` | – (C checks: firmware team's repository, DD-71) |
+| S1.12 | L0, L1 | CI; `bess-core/tests/detector.rs` (`every_error_code_has_a_trigger_and_a_recovery`); `bess-core/tests/fan.rs` | `cargo test` on every push; trigger and recovery for every Table A code; the fan curve | E12 at the S6.6 limit (< 70 % of the expected speed, DD-85; the interim rule raises it at 0 rpm, DD-112). Unity/Ceedling: firmware team's repository (DD-71) |
 | S1.13 | L0 (7 of 8) | – (inspection) | In `/docs`: architecture block diagram and data flow (`design/architecture.md`, `design/data-lifecycle.md`), state diagram (`design/lifecycle.md`), error code table (`design/fault-handling.md` §1), database schema (`design/database.md`), configuration parameter table (`configuration.md`), user guide for the six pages (`user-guide.md`) | The UART protocol specification (S5.10): the firmware team's document, kept in their repository (DD-71) |
-| S1.14 | L0 (Pi side) | CI (`missing_docs` in `monitor/Cargo.toml`, `cargo doc -D warnings`); `monitor/README.md` | Every public Rust item in every crate has a doc comment, and the build fails without one; rustdoc builds with no warnings or broken links; the README covers the crates, build, test, the CI checks and running the preview and the core | Follow the README on a clean machine; the firmware README and Doxygen (need the firmware) |
+| S1.14 | L0 (Pi side) | CI (`missing_docs` in `monitor/Cargo.toml`, `cargo doc -D warnings`); `monitor/README.md` | Every public Rust item in every crate has a doc comment, and the build fails without one; rustdoc builds with no warnings or broken links; the README covers the crates, build, test, the CI checks and running the preview and the core | Follow the README on a clean machine (the bench Pi build). Firmware README and Doxygen: firmware team's repository (DD-71) |
 | S2.4 | L1, L3 (Pi side) | `protocol/tests/config.rs`, `bess-core/tests/link.rs`, `bess-core/tests/runtime.rs`, `bess-core/tests/display.rs`; L3 `01-config-handshake` | Every rule of the CONFIG validation list agreed with firmware (DD-67) with its boundaries, including the four description-text rules (profile, offline action, RPM calibration flag) that reject since UART draft V3; no live values before a valid CONFIG; invalid, unsupported and other-identity CONFIGs refused; a restart or new revision goes back to WAIT_CONFIG; faults show while waiting. L3: the real core on a serial port sends CONFIG_REQUEST and a waiting HEARTBEAT until a valid CONFIG, acks it, rejects an invalid new revision every time but logs it once, and goes back to WAIT_CONFIG on an MCU reset | Real MCU |
 | S5.9 | L1, L3 | `protocol/tests/parser.rs`, `frame.rs`, `messages.rs`, `crc.rs`; `bess-core/tests/runtime.rs`; L3 `08-bad-frames` | Valid frames decode; bad CRC, length, version, unknown ID and truncated frames are counted and skipped; random noise never panics and the parser resyncs; the running core publishes the counters and the frames lost while it runs (DD-107), shown on System and Service. L3: line noise and bad CRCs on the serial port keep the link ONLINE, `FRAMES_LOST` is logged and the CRC errors are counted | L2 with frames from the C code |
-| S5.11 | – | `protocol/src/reference.rs`, used by every test suite | Reference frames typed in from UART draft V3 §10 (the TELEMETRY frame as corrected in V3), decoded and re-encoded | Frames generated from the C code in CI (needs the firmware) |
+| S5.11 | – | `protocol/src/reference.rs`, used by every test suite | Reference frames typed in from UART draft V3 §10 (the TELEMETRY frame as corrected in V3), decoded and re-encoded | The file of frames generated from the C encoder, sent by the firmware team (DD-71, [firmware-requests.md](../design/firmware-requests.md) §8) |
 | S6.2 | L1 | `bess-core/tests/fan.rs`, `bess-core/src/emc2101.rs`, `tests/runtime.rs` | Interpolation at, between and outside the points; 2 and 8 points; the table comes from CONFIG; the duty written to the EMC2101 in 62 steps rounded to the nearest (± 0.81 %, DD-57), initialisation, read-back, re-initialisation after a reset or a dead bus, a wrong chip refused; the NTC1-only curve (DD-112) | L5 (measure the PWM with a scope) |
 | S6.3 | L1 | `bess-core/tests/fan.rs` | Higher curve wins; equal curves; an invalid input demands 100 % | – |
 | S6.4 | L1 | `bess-core/tests/fan.rs` | On at 30 °C with 30 %; stays on until 27 °C; no oscillation in the band; core start inside the band | – |

@@ -1,6 +1,6 @@
 # Pi review of the UART interface draft (V2, then V3)
 
-Status: **In review 2026-12-08**: firmware answered with UART draft V3 and a review reply; the Pi answers to their questions are in §7, to be sent to firmware. Drafted 2026-10-28; extended 2026-10-29 (§1 rewritten for D11, §3 extended, §4–§6 added); §7 added 2026-12-08.
+Status: **In review 2026-12-08**: firmware answered with UART draft V3 and a review reply; the Pi answers to their questions are in §7, to be sent to firmware. Drafted 2026-10-28; extended 2026-10-29 (§1 rewritten for D11, §3 extended, §4–§6 added); §7 added 2026-12-08; §8 added 2026-12-16.
 
 From: Pi software. To: firmware (MCU: NUCLEO-G071RB for development and Expo 3, STM32G081RB on the final PCB). About: [STM32_Pi_UART_Interface_Draft_V2.docx](../../Research/STM32_Pi_UART_Interface_Draft_V2.docx), protocol 0x03. Answered by [UART draft V3](../../Research/STM32_Pi_UART_Interface_Draft_V3.pdf) (30 November 2026, same wire layout, protocol still 0x03) and the [review reply](../../Research/STM32_Pi_UART_Interface_Review_Reply.pdf) (Q1–Q13).
 
@@ -150,4 +150,18 @@ Firmware sent UART draft V3 (30 November 2026) and a review reply with 13 points
 - **Production capacity range and current limits** (Q3): the two §7 items the Pi still does not check (only capacity > 0).
 - **Ownership document**: the fault catalogue and the decisions D1 (`batt_ot` scope), D14 (partial reset result 4) and D15 (OV limits for the 14.6 V charger) live there.
 - **Hardware fan fallback** (Q7): bench check on the Pi side (D10) before `fan_offline_action` = 2 is released.
-- **C-generated reference frames** (S5.11): still needed for the Rust tests. Firmware says its encoder matches the V3 frames, so the next step is frames generated from that encoder.
+- **C-generated reference frames** (S5.11): still needed for the Rust tests. Firmware says its encoder matches the V3 frames, so the next step is frames generated from that encoder, sent as a file (§8).
+
+## 8. Firmware parts of the shared requirements (2026-12-16)
+
+The firmware stays in the firmware team's own repository (DD-71, revised 2026-12-15). Some software requirements cover both code bases. The Pi repository checks only the Pi part of each one; the firmware part is checked in the firmware repository. **Request:** please take these into your repository and tell us when each one passes, so the requirement can be closed on both sides.
+
+| Req | Pi part (this repository) | Firmware part (your repository) |
+|---|---|---|
+| S1.5 | Done: every Pi logic module runs in `cargo test` on a PC | State machine, SoC and limit checks build and pass on a PC with no hardware (Unity/Ceedling) |
+| S1.9 | Done: `cargo fmt`, `clippy` (all + pedantic), `cargo doc`, `cargo deny` in CI with zero warnings | CI builds with `-Wall -Wextra` and runs clang-format and cppcheck, zero warnings |
+| S1.12 | `cargo test` in CI; every error code has trigger and recovery tests on the Pi side; fan curve tests. Left: E12 at the S6.6 limit (fan bench) | Unity/Ceedling in CI on every push; a trigger and a recovery test for every error code the MCU raises |
+| S1.14 | Done except one check: every public Rust item documented, `monitor/README.md`. Left: follow the README on a clean machine | A README that builds, tests and flashes the firmware; Doxygen comments on every public C function |
+| S5.11 | A copy of your file in `monitor/protocol` and a test that decodes every frame in it and compares the fields with the values in it. The other way round, if you want it: a file of the four messages the Pi sends (HEARTBEAT, CONFIG_REQUEST, CONFIG_ACK, FAULT_RESET) made by the Pi's encoder, for your decoder tests | CI generates reference frames from the C encoder: at least one of each message the MCU sends (TELEMETRY, FAULT_UPDATE, CONFIG, RESET_ACK), written to a file with the values each was encoded from |
+
+**Frame file (S5.11), proposed:** plain text, one block per frame: the message name, the frame bytes in hex (from `AA 55` up to and including the CRC), then one `field = value` line per payload field in raw wire units, with the field names of the UART specification. For example `TELEMETRY`, then `AA 55 03 01 26 00 …`, then a line such as `cell_mV[0] = 3300` (named as in your specification). When the encoder changes, your CI writes a new file; once we copy it in, a field that moved or changed type fails the Pi's CI. If you prefer another format (JSON, a C header), say so and the Pi side will read that instead.
