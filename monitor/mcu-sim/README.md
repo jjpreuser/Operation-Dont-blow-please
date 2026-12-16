@@ -40,7 +40,7 @@ The `mcu-sim run` options behind the script:
 The SD card is much slower than a PC's disk. The bench Pi's 16 GB card from 2017 takes 16 ms for a typical SQLite commit and up to 1.2 s for the slowest. Two things follow:
 
 - Run the scenarios one after another, not with `--parallel`. Nine cores creating their databases on the card at once miss even the 5 s start-up checks.
-- Give `--min-within 3s`. Otherwise the 1 s deadlines in `02-faults`, `05-snapshot` and `06-restart` fail on a slow commit, although every event is stored with the right time and values.
+- Give `--min-within 3s`. Otherwise the 1 s deadlines in `02-faults`, `05-snapshot` and `06-restart` fail on a slow commit, although every event is stored with the right time and values. Even with 3 s that card now and then holds a commit back for longer, while a core starts or writes a snapshot: on 2026-12-16 `02-faults` failed 2 times in 22 runs, each time with the event stored but late. A newer card (A1 or A2) should not need the option at all.
 
 `run-l3.sh` builds debug binaries and runs in parallel, so on the Pi call `mcu-sim` directly with the release build (about eight minutes):
 
